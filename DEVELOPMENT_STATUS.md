@@ -36,14 +36,16 @@ Legend: **T** = passing automated test · **V** = verified in real Chrome (headl
 - Time capsules, postcards, friend rooms (Trystero P2P) — **W**
 
 ## Deployment
-- **Blocked on one human step.** The Vercel "clone" flow (which creates the private GitHub repo `vai-dhar00/quietwick`
-  and the Vercel project in one go) stopped at Vercel's "Verify Your Identity" e-mail code dialog. An assistant must not
-  enter one-time codes; the account owner has to.
-- After verification: `add_repo vai-dhar00/quietwick (push)` → `git push -f origin main` → Vercel auto-builds
-  (`npm run build`, output `dist`, framework Vite) → verify the production URL with `URL=<prod> node e2e/run.mjs` and in Chrome.
-- Why not upload files directly: the Vercel connector only accepts file contents inline, which would mean re-sending
-  ~400 KB of source through the model. GitHub is not signed in in Chrome, and the sandbox has no Vercel/GitHub token.
-- Vercel account: Hobby plan, team `team_TeACYREGmnjH02blcp90DM1W`. No existing project has been touched. $0 spent.
+- Vercel project **quietwick** exists (Hobby, team `team_TeACYREGmnjH02blcp90DM1W`), production domain
+  **https://quietwick.vercel.app**, linked to the private GitHub repo `vai-dhar00/quietwick` (branch `main`).
+  It currently serves the Vite starter placeholder from the clone flow, not the app.
+- **Blocked on one permission:** this session's GitHub app cannot see the new private repo, so `git push` is refused.
+  Owner fix: github.com/settings/installations → Claude → Configure → Repository access → add `quietwick` → Save.
+- Then: `add_repo vai-dhar00/quietwick (push)` → `git remote add origin https://github.com/vai-dhar00/quietwick.git`
+  → `git push -f origin main` → Vercel auto-builds (`npm run build`, output `dist`) → verify with
+  `URL=https://quietwick.vercel.app/ node e2e/run.mjs` and in Chrome.
+- The Vercel connector lost its team scope after the identity check (403); the dashboard in Chrome still works and is enough.
+- No existing project has been touched. $0 spent. v0 not used.
 
 ## Next steps (in order)
 1. Owner completes the Vercel identity check; push; confirm the production build.
