@@ -1,0 +1,238 @@
+// Domain models for Quietwick. Everything persisted is plain JSON.
+
+export type Mode =
+  | 'pomodoro'
+  | 'deep'
+  | 'custom'
+  | 'stopwatch'
+  | 'quick'
+  | 'flexible'
+  | 'sprint'
+  | 'juststart';
+
+export type Phase = 'focus' | 'break';
+export type WorkKind = 'study' | 'code' | 'read' | 'write';
+export type EnvId = 'library' | 'cabin' | 'observatory';
+
+/** A session that is currently in flight. Time is always derived from timestamps. */
+export interface ActiveSession {
+  id: string;
+  mode: Mode;
+  phase: Phase;
+  status: 'running' | 'paused' | 'review';
+  /** Planned length of this phase in ms. 0 means open-ended (stopwatch). */
+  plannedMs: number;
+  /** Time accumulated in closed running segments of this phase. */
+  bankedMs: number;
+  /** Wall-clock ms when the current running segment began. */
+  segmentStart: number;
+  /** Wall-clock ms when this phase began. */
+  startedAt: number;
+  /** Last wall-clock ms at which any tab saw this session alive. */
+  lastBeat: number;
+  pauses: number;
+  taskId?: string;
+  projectId?: string;
+  intention?: string;
+  kind: WorkKind;
+  envId: EnvId;
+  /** Pomodoro-style cycle counter (1-based). */
+  cycle: number;
+  /** Planned break after this focus phase (ms). */
+  breakMs: number;
+  halfCued?: boolean;
+  /** Set when a long unobserved gap was detected and the user must decide. */
+  gap?: { from: number; to: number };
+  /** For break phases: the focus record this break follows. */
+  afterSessionId?: string;
+  extendedMs?: number;
+}
+
+export type Outcome = 'done' | 'partial' | 'blocked';
+
+export interface SessionRecord {
+  id: string;
+  mode: Mode;
+  kind: WorkKind;
+  startedAt: number;
+  endedAt: number;
+  focusMs: number;
+  plannedMs: number;
+  status: 'completed' | 'ended-early' | 'abandoned';
+  taskId?: string;
+  projectId?: string;
+  envId: EnvId;
+  coins: number;
+  xp: number;
+  pauses: number;
+  intention?: string;
+  outcome?: Outcome;
+  rating?: number;
+  note?: string;
+  learned?: string[];
+  breakTakenMs?: number;
+}
+
+export interface Subtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export type Priority = 'low' | 'med' | 'high';
+
+export interface Task {
+  id: string;
+  title: string;
+  notes?: string;
+  projectId?: string;
+  priority: Priority;
+  due?: string; // YYYY-MM-DD
+  estimateMin?: number;
+  done: boolean;
+  doneAt?: number;
+  createdAt: number;
+  order: number;
+  subtasks: Subtask[];
+  repeat?: 'daily' | 'weekly';
+  /** Day key this task was pinned to the quest board. */
+  questDay?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  color: string;
+  archived?: boolean;
+}
+
+export interface Thought {
+  id: string;
+  text: string;
+  at: number;
+  sessionId?: string;
+  resolved?: boolean;
+}
+
+export interface Capsule {
+  id: string;
+  text: string;
+  createdAt: number;
+  unlock: { type: 'date'; date: string } | { type: 'sessions'; count: number };
+  /** Number of completed sessions at creation time (for session-count capsules). */
+  baseSessions: number;
+  openedAt?: number;
+}
+
+export interface AvatarConfig {
+  skin: string;
+  hair: string;
+  hairColor: string;
+  outfit: string;
+  outfitColor: string;
+  hat: string;
+  glasses: string;
+}
+
+export interface RoomLayout {
+  slots: Record<string, string>; // slot id -> item id ('' = empty)
+  theme: string;
+}
+
+export interface AudioPrefs {
+  master: number;
+  muted: boolean;
+  layers: Record<string, number>;
+  cues: boolean;
+  customPresets: { name: string; layers: Record<string, number> }[];
+}
+
+export interface TimerPrefs {
+  pomodoroMin: number;
+  shortBreakMin: number;
+  longBreakMin: number;
+  longEvery: number;
+  deepMin: number;
+  deepBreakMin: number;
+  sprintMin: number;
+  sprintBreakMin: number;
+  customMin: number;
+  flexibleMin: number;
+  autoBreak: boolean;
+  autoNext: boolean;
+  halfwayCue: boolean;
+  notify: boolean;
+  dailyGoalMin: number;
+  weeklyGoalMin: number;
+}
+
+export interface Prefs {
+  quality: 'high' | 'balanced' | 'low' | 'off';
+  reducedMotion: boolean;
+  timeOfDay: 'auto' | 'dawn' | 'day' | 'dusk' | 'night';
+  env: EnvId;
+  camera: Record<string, { pos: [number, number, number]; target: [number, number, number] }>;
+  zen: boolean;
+  companion: string; // '' = none
+  companionAcc: string;
+  showAmbient: boolean;
+  shareProgress: boolean;
+  displayName: string;
+  askReflection: boolean;
+  notifyAsked: boolean;
+  lampOn: boolean;
+  envSound: boolean;
+}
+
+export interface Grant {
+  key: string;
+  coins: number;
+  xp: number;
+  at: number;
+  label: string;
+}
+
+export interface Purchase {
+  itemId: string;
+  price: number;
+  at: number;
+}
+
+export interface MainState {
+  version: number;
+  createdAt: number;
+  onboarded: boolean;
+  avatar: AvatarConfig;
+  prefs: Prefs;
+  timer: TimerPrefs;
+  audio: AudioPrefs;
+  projects: Project[];
+  tasks: Task[];
+  thoughts: Thought[];
+  capsules: Capsule[];
+  grants: Grant[];
+  purchases: Purchase[];
+  layout: RoomLayout;
+  savedLayouts: { name: string; layout: RoomLayout }[];
+  achievements: Record<string, number>; // id -> unlockedAt
+  recallSeen: Record<string, number>; // sessionId -> last shown at
+  secrets: string[];
+  lastRoom?: { code: string; pass: string };
+}
+
+export interface ActiveState {
+  session: ActiveSession | null;
+  /** Id of the record whose summary card should be shown. */
+  summaryId: string | null;
+}
+
+export interface HistoryState {
+  sessions: SessionRecord[];
+}
+
+export interface Wallet {
+  coins: number;
+  xp: number;
+  earnedCoins: number;
+  spentCoins: number;
+}
