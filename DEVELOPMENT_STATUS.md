@@ -35,22 +35,20 @@ Legend: **T** = passing automated test · **V** = verified in real Chrome (headl
 - Sky, non-3D fallback, timer without 3D, layout at 1366×768 and 1920×1080, zero console errors — **V**
 - Time capsules, postcards, friend rooms (Trystero P2P) — **W**
 
-## Deployment
-- Vercel project **quietwick** exists (Hobby, team `team_TeACYREGmnjH02blcp90DM1W`), production domain
-  **https://quietwick.vercel.app**, linked to the private GitHub repo `vai-dhar00/quietwick` (branch `main`).
-  It currently serves the Vite starter placeholder from the clone flow, not the app.
-- **Blocked on one permission:** this session's GitHub app cannot see the new private repo, so `git push` is refused.
-  Owner fix: github.com/settings/installations → Claude → Configure → Repository access → add `quietwick` → Save.
-- Then: `add_repo vai-dhar00/quietwick (push)` → `git remote add origin https://github.com/vai-dhar00/quietwick.git`
-  → `git push -f origin main` → Vercel auto-builds (`npm run build`, output `dist`) → verify with
-  `URL=https://quietwick.vercel.app/ node e2e/run.mjs` and in Chrome.
-- The Vercel connector lost its team scope after the identity check (403); the dashboard in Chrome still works and is enough.
-- No existing project has been touched. $0 spent. v0 not used.
+## Deployment — LIVE
+- Production: **https://quietwick.vercel.app** (Vercel project `quietwick`, Hobby plan, team `team_TeACYREGmnjH02blcp90DM1W`).
+- Source: private GitHub repo `vai-dhar00/quietwick`, branch `main`. Every push to `main` deploys automatically.
+- No environment variables, no database, no paid add-ons. $0 spent. No other project was touched. v0 not used.
+- Verified on the live URL in real Chrome (2026-11-13): WebGL 2 renders; onboarding → 25-minute session → completion →
+  30 coins + quest + achievements (73 total) → summary; two tabs joined the same friend room through an invite link and
+  saw each other (same machine — not yet tested across two networks).
+- The sandbox cannot reach `*.vercel.app`, so `e2e/run.mjs` runs against a local build of the same commit (38/38).
 
-## Next steps (in order)
-1. Owner completes the Vercel identity check; push; confirm the production build.
-2. Run the smoke test against the live URL; two-tab friend-room test on the live URL.
-3. Exercise the remaining **W** items once; fix anything found.
+## Next steps
+1. Use it for real sessions; note anything that feels off.
+2. Friend rooms across two different networks/devices.
+3. Exercise once by hand: time capsules, postcards, backup import, task subtasks/reorder/repeat, companion and places tabs, sound layers.
+4. Polish: guest seat positions, more rooms.
 
 ## Deferred (architecture leaves room)
 More rooms (café, night train, ocean), free-placement decorating, account sync backend, seasonal items, more companion animations, Playwright suite in CI.
