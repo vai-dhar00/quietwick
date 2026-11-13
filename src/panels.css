@@ -157,7 +157,9 @@
 
 /* ---------- sanctuary ---------- */
 .items { display: flex; flex-direction: column; gap: 6px; }
-.items.grid { display: grid; grid-template-columns: 1fr 1fr; }
+.items.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.item.small { padding: 7px 8px; gap: 8px; }
+.item.small .btn { padding: 5px 8px; }
 .item { display: flex; align-items: center; gap: 11px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 15px; background: var(--card); transition: 0.15s; }
 .item:hover { background: var(--card-2); }
 .item.equipped { border-color: rgba(143, 191, 147, 0.5); }

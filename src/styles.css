@@ -87,7 +87,7 @@ em { font-style: normal; color: var(--muted); font-weight: 500; }
 .icon-btn.on { background: rgba(245, 169, 78, 0.22); border-color: rgba(245, 169, 78, 0.6); color: var(--amber-2); }
 .icon-btn.small { width: 28px; height: 28px; }
 .icon-btn.ghost { background: none; border-color: transparent; color: var(--muted); backdrop-filter: none; }
-.icon-btn.corner { position: absolute; right: 12px; top: 12px; }
+.icon-btn.corner { position: absolute; right: 12px; top: 12px; z-index: 2; }
 .ico { display: block; flex: none; }
 .in-session .topbar .pill:not(.coin), .in-session .topbar .brand { opacity: 0.55; }
 .zen .topbar { opacity: 0; pointer-events: none; transform: translateY(-12px); }
