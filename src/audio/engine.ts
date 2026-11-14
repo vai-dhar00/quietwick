@@ -317,7 +317,7 @@ class AudioEngine {
         // A different texture from Rainfall, not a quieter copy of it: almost no continuous hiss,
         // just separate small drops — glassy ticks and the odd rounder drip — with space between them.
         const bed = ctx.createGain();
-        bed.gain.value = 0.03;
+        bed.gain.value = 0.06;
         src('pink').connect(this.filter('bandpass', 900, 0.5)).connect(bed).connect(out);
         const pans = [-0.7, -0.25, 0.2, 0.65].map((v) => {
           const pn = ctx.createStereoPanner();
@@ -329,11 +329,11 @@ class AudioEngine {
           const dest = pans[Math.floor(Math.random() * pans.length)];
           if (Math.random() < 0.72) {
             // a glassy tick: a very short, narrow band of noise
-            this.burst(dest, { type: 'bandpass', freq: 1800 + Math.random() * 2400, q: 8 + Math.random() * 6, dur: 0.018 + Math.random() * 0.022, peak: (0.05 + Math.random() * 0.1) * scale, attack: 0.002, at: t });
+            this.burst(dest, { type: 'bandpass', freq: 1800 + Math.random() * 2400, q: 8 + Math.random() * 6, dur: 0.018 + Math.random() * 0.022, peak: (0.5 + Math.random() * 0.7) * scale, attack: 0.002, at: t });
           } else {
             // a rounder drip, falling slightly in pitch
             const f = 900 + Math.random() * 800;
-            this.tone(dest, f, 0.06 + Math.random() * 0.05, (0.025 + Math.random() * 0.035) * scale, 'sine', Math.max(0, t - ctx.currentTime), f * 0.72);
+            this.tone(dest, f, 0.06 + Math.random() * 0.05, (0.1 + Math.random() * 0.1) * scale, 'sine', Math.max(0, t - ctx.currentTime), f * 0.72);
           }
         };
         let flurryAt = ctx.currentTime + 6 + Math.random() * 8;

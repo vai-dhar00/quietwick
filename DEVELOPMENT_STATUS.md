@@ -27,7 +27,7 @@ V2 ("The next chapter") is implemented on top of V1. No rewrite; V1 systems were
 ## Tests
 - `npm test` — 51 unit tests (engine, economy, store, controller, stats, V2 migration from a realistic v1 profile, Just Start choice, bookmark, corner, room sound).
 - `node e2e/run.mjs` — 64 browser checks in disposable Chrome profiles (needs `npm run preview` on :4173). Covers the V1 core loop plus every V2 item above, measured sound levels, backup export → restore in a second profile, a v1 profile opening in v2, 1366/1920 layouts, the narrow view, and keyboard start.
-- Sound is measured, not heard: Rainfall vs Gentle patter differ in level (~0.029 vs ~0.001 RMS) and frame-to-frame variation (0.07 vs 0.46); all 14 layers at full volume peak at 0.59 (no clipping).
+- Sound is measured, not heard: Rainfall vs Gentle patter differ in level (~0.028 vs ~0.003 RMS, peaks 0.12 vs 0.06) and frame-to-frame variation (0.08 vs 0.67); all 14 layers at full volume peak at 0.56 (no clipping).
 
 ## Deployment
 - Vercel project `quietwick` (Hobby), Git-linked to private `vai-dhar00/quietwick`. `main` = production; other branches get preview deployments.
