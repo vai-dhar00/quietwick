@@ -1,57 +1,46 @@
 # Quietwick — development status
 
-_Last updated: 2026-11-13 (audit from the actual files, not from memory)._
+_Updated 2026-11-14 · branch `v2` → merged to `main` on release · live at https://quietwick.vercel.app_
 
-## What this is
-A local-first, zero-cost cozy 3D study world. Vite + React 19 + TypeScript + three.js.
-No backend, no accounts, no paid services. Friend rooms are peer-to-peer (Trystero/WebRTC).
+## Current state
+V2 ("The next chapter") is implemented on top of V1. No rewrite; V1 systems were extended.
 
-## Architecture (src/)
-| Area | Files | Role |
+## What V2 added (all in existing files unless noted)
+| Area | What | Where |
 | --- | --- | --- |
-| Domain | `core/types.ts`, `core/util.ts` | Plain-JSON models, date helpers |
-| Focus engine | `core/engine.ts` | Pure, timestamp-driven session state machine (no tick counting) |
-| Runtime | `core/session.ts` | Controller: ticks, heartbeat, idempotent settlement, breaks, events |
-| Economy | `core/economy.ts`, `core/catalog.ts` | Rewards, levels, quests, achievements, shop items, rooms. Wallet is *derived* from history + grants − purchases |
-| Persistence | `core/store.ts` | Three localStorage slices (main / active / history), read-before-write, cross-tab sync, import/export |
-| Mutations | `core/actions.ts` | Validated user actions (tasks, projects, shop, decor, prefs, capsules) |
-| Stats | `core/stats.ts` | Aggregates, insights with data thresholds, CSV |
-| 3D | `world/World.ts`, `room.ts`, `avatar.ts`, `decor.ts`, `kit.ts` | Renderer/camera/picking, 3 rooms, avatar + companions, decorations |
-| Audio | `audio/engine.ts` | Fully procedural Web Audio mixer (13 layers, presets, cues) |
-| Social | `social/room.ts` | P2P presence rooms, invite code + key, sanitised presence card |
-| UI | `App.tsx`, `ui/*.tsx`, `styles.css`, `panels.css` | HUD, dock, panels, onboarding, sky, postcards |
+| Begin / return | Focus panel leads with one **Start / Continue** action (last setup), **Just Start** with an explicit *keep going / stop at five* choice, everything else under *More options*. Returning users get a dismissible **Welcome back** card with their task and bookmark. Nothing auto-starts. | `ui/Focus.tsx`, `App.tsx` (`WelcomeBack`), `core/session.ts` (`lastSetup`), `core/engine.ts` (`roll`) |
+| Favourite corner | Saved only on request (My room › Places): room, camera, light, lamp, sound mix. *Return to my corner* restores those; never touches mute, volume or a timer. | `core/actions.ts` (`saveCorner`, `restoreCorner`), `ui/Sanctuary.tsx` |
+| Next-open bookmark | Optional "Next time, begin with…" on the summary card and in the task editor; shown on Welcome back and in the focus panel; per task, or general when there is no task. | `core/actions.ts` (`setBookmark`), `ui/Focus.tsx`, `ui/Tasks.tsx` |
+| Sound | New free layer **Gentle window patter** (separate drops scheduled on the audio clock, almost no hiss). Quick picks: Silence / Rainfall / Gentle rain / Favourite mix; full mixer under *More sounds*. Limiter + per-layer headroom, slower fades, quieter defaults for new profiles. Sound starts only from a sound control or a session start, never from a stray click or a reload. Rooms no longer change the mix unless opted in. | `audio/engine.ts`, `ui/Panels.tsx` (`AudioPanel`) |
+| Comfort | Settings › Comfort: three transparent presets, reduce motion, still weather, quiet view, larger text, stronger contrast, timer shows time left / time so far / nothing. | `ui/Panels.tsx` (`SettingsPanel`), `core/actions.ts` (`COMFORT_PRESETS`) |
+| Finish | "That's enough for today": lamp out, avatar leans back, companion sleeps, no dock, no prompts. | `ui/Focus.tsx`, `App.tsx` (`RestCard`), `world/avatar.ts` (`rest` pose) |
+| Thought parking | Labelled button on the timer, review link on the summary, clearer tab name. | `ui/Focus.tsx`, `ui/Tasks.tsx` |
+| Discovery | Three handcrafted finds (lamp-off wall stars, an odd book in the library, a photograph in the cabin) plus the existing companion one. **Wick's field notes** (click the logo, or N): places, finds, and a tiny Study Trail of finished tasks. No rewards for new finds; nothing surfaces during a session. | `world/room.ts`, `ui/Notes.tsx` (new) |
+| Navigation | Dock labels: Tasks, Progress, My room, Sky, Friends, Sound. Sound button on the timer. | `App.tsx` |
+| Compact view | Under 560 px wide the 3D room is not mounted; timer, task and sound remain. | `App.tsx`, `panels.css` |
 
-## Status by feature
-Legend: **T** = passing automated test · **V** = verified in real Chrome (headless, `e2e/run.mjs`, 38/38 checks) · **W** = written, not yet exercised end to end.
+## Data
+- Storage keys unchanged (`quietwick:v1:main|active|history`). `main.version` 1 → 2 via `migrateMain` (`core/store.ts`): additive only, unknown fields kept, runs in memory on load; storage is rewritten only by the next ordinary save.
+- One behavioural migration: `prefs.envSound` is set to `false` (rooms keep your mix). Existing sound levels and mute are untouched.
+- New optional fields: `lastSetup`, `corner`, `bookmark`, `visited`, `task.next`, `audio.favorite`, `timer.justStartRoll`, `prefs.{calmVisuals,textLarge,highContrast,timerView,hints}`, `session.roll`.
 
-- Focus engine, rewards, quests, achievements, store, multi-tab settlement, gap review, CSV — **T** (41 unit tests, `npm test`)
-- 3D rooms (Library, Cabin, Observatory), avatar, companion, room growth — **V**
-- Onboarding → session → pause → park thought → reload resume → background-tab completion → rewards → summary → break — **V**
-- Exactly-once rewards across two tabs; gap review ("only count up to when I left") — **V**
-- Planner: add / complete task, parked thought → task — **V** (edit, subtasks, reorder, repeat: **W**)
-- Progress: overview + history — **V** (insights, achievements tab, export/import: **W**, logic unit-tested)
-- Sanctuary: buy, insufficient funds, place decoration, avatar colour — **V** (companion/places tabs: **W**)
-- Sound: mute persists across reload — **V**; the synthesis itself cannot be heard in headless tests — **W**
-- Sky, non-3D fallback, timer without 3D, layout at 1366×768 and 1920×1080, zero console errors — **V**
-- Time capsules, postcards, friend rooms (Trystero P2P) — **W**
+## Tests
+- `npm test` — 51 unit tests (engine, economy, store, controller, stats, V2 migration from a realistic v1 profile, Just Start choice, bookmark, corner, room sound).
+- `node e2e/run.mjs` — 64 browser checks in disposable Chrome profiles (needs `npm run preview` on :4173). Covers the V1 core loop plus every V2 item above, measured sound levels, backup export → restore in a second profile, a v1 profile opening in v2, 1366/1920 layouts, the narrow view, and keyboard start.
+- Sound is measured, not heard: Rainfall vs Gentle patter differ in level (~0.029 vs ~0.001 RMS) and frame-to-frame variation (0.07 vs 0.46); all 14 layers at full volume peak at 0.59 (no clipping).
 
-## Deployment — LIVE
-- Production: **https://quietwick.vercel.app** (Vercel project `quietwick`, Hobby plan, team `team_TeACYREGmnjH02blcp90DM1W`).
-- Source: private GitHub repo `vai-dhar00/quietwick`, branch `main`. Every push to `main` deploys automatically.
-- No environment variables, no database, no paid add-ons. $0 spent. No other project was touched. v0 not used.
-- Verified on the live URL in real Chrome (2026-11-13): WebGL 2 renders; onboarding → 25-minute session → completion →
-  30 coins + quest + achievements (73 total) → summary; two tabs joined the same friend room through an invite link and
-  saw each other (same machine — not yet tested across two networks).
-- The sandbox cannot reach `*.vercel.app`, so `e2e/run.mjs` runs against a local build of the same commit (38/38).
+## Deployment
+- Vercel project `quietwick` (Hobby), Git-linked to private `vai-dhar00/quietwick`. `main` = production; other branches get preview deployments.
+- Rollback: Vercel dashboard › Deployments › previous production › Promote, or `git revert` the merge on `main`.
+- The sandbox cannot reach `*.vercel.app`; live checks are done through Chrome.
 
-## Next steps
-1. Use it for real sessions; note anything that feels off.
-2. Friend rooms across two different networks/devices.
-3. Exercise once by hand: time capsules, postcards, backup import, task subtasks/reorder/repeat, companion and places tabs, sound layers.
-4. Polish: guest seat positions, more rooms.
+## Deferred
+More rooms; friend visits to each other's sanctuaries; full Study Trail with 3D mementos; larger field notes; thought categories; account sync; a "find a tool" directory.
 
-## Deferred (architecture leaves room)
-More rooms (café, night train, ocean), free-placement decorating, account sync backend, seasonal items, more companion animations, Playwright suite in CI.
+## Known limits
+- Data is per browser; backup file is the only transfer.
+- Friend rooms verified between two tabs on one machine only.
+- A frozen background tab can delay the completion chime; the credited time is still exact.
 
-## Commands
-`npm install` · `npm run dev` · `npm test` · `npm run build` · `npm run preview`
+## Exact next action
+None pending. For new work: branch from `main`, run both suites, push the branch for a preview, then merge.

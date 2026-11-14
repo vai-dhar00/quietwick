@@ -14,13 +14,22 @@ Personal, non-commercial, free: no accounts, no ads, no tracking, no purchases.
 - **Things of its own:** rooms that grow with you (a book, a log or a star per session), a clickable constellation of every session, time capsules to your future self, a thought parking lot, recall prompts built from what you said you learned, focus postcards, a companion that naps while you work.
 - **Friend study rooms:** peer-to-peer presence for up to six people by invite link. No lobby, no fake users.
 
+## New in V2
+- One-click **Start / Continue** with your last setup, and a **Welcome back** card showing your task and next-step bookmark.
+- **Just Start** now says what happens at five minutes and lets you choose: keep going or stop.
+- **Favourite corner**: keep a room, view, light and sound mix, and return to it in one click.
+- **Next-open bookmark**: an optional "next time, begin with…" line per task.
+- A second, free rain: **Gentle window patter**. Quick sound picks, a limiter, and no sound until you ask for it.
+- **Comfort settings**: still weather, larger text, stronger contrast, timer display, three transparent presets.
+- **Enough for today**, **Wick's field notes**, a few things hidden in the rooms, and a compact view for narrow windows.
+
 ## Run it
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # unit tests (engine, economy, store, controller, stats)
+npm test           # 51 unit tests
 npm run build && npm run preview
-node e2e/run.mjs   # browser smoke test against http://localhost:4173 (needs Chrome)
+node e2e/run.mjs   # 64 browser checks against http://localhost:4173 (needs Chrome)
 ```
 
 ## How it is put together
