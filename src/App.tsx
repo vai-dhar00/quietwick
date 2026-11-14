@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { audio } from './audio/engine';
-import { addTask, awardSecret, capsuleReady, finishOnboarding, rememberRoom, setAudio, setAvatar, setPrefs } from './core/actions';
+import { addTask, awardSecret, capsuleReady, finishOnboarding, noteDiscovery, rememberRoom, restoreCorner, setAudio, setAvatar, setPrefs, takeHint } from './core/actions';
 import { ENVS, ENV_BY_ID, HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES } from './core/catalog';
 import { levelFromXp, wallet } from './core/economy';
 import * as E from './core/engine';
@@ -12,6 +12,7 @@ import { MIN, dayKey, fmtClock, fmtDuration } from './core/util';
 import { studyRoom, type PresenceCard } from './social/room';
 import { FocusHud, FocusPanel, ReviewDialog, SummaryCard } from './ui/Focus';
 import { AudioPanel, CapsulesPanel, RoomsPanel, SettingsPanel, useRoom } from './ui/Panels';
+import { DISCOVERIES, NotesPanel } from './ui/Notes';
 import { ProgressPanel } from './ui/Progress';
 import { SanctuaryPanel } from './ui/Sanctuary';
 import { SkyOverlay } from './ui/Sky';
@@ -132,10 +133,10 @@ function Onboarding() {
   const [name, setName] = useState('');
   const [task, setTask] = useState('');
   const go = (mode: 'juststart' | 'pomodoro' | null) => {
-    audio.unlock();
+    if (mode) audio.unlock();
     finishOnboarding(name);
     const t = task.trim() ? addTask({ title: task, questDay: dayKey() }) : null;
-    if (mode) getController().start({ mode, taskId: t?.id, cycle: 1 });
+    if (mode) getController().start({ mode, taskId: t?.id, projectId: t?.projectId, cycle: 1 });
     else ui.toast('Look around — everything glowing in the room opens something.', { glyph: '✨', ms: 6000 });
   };
   return (
@@ -163,6 +164,7 @@ function Onboarding() {
         <button className="btn primary big" onClick={() => go('juststart')} data-testid="onboard-just">
           🌱 Just start — 5 minutes
         </button>
+        <span className="hint">After five minutes the clock keeps counting until you stop it. Stopping at five is a complete session.</span>
         <button className="btn big" onClick={() => go('pomodoro')} data-testid="onboard-25">
           Start 25 minutes
         </button>
@@ -170,6 +172,87 @@ function Onboarding() {
           Look around first
         </button>
       </div>
+    </div>
+  );
+}
+
+function WelcomeBack({ s, onClose, onCorner }: { s: Slices; onClose: () => void; onCorner: (() => void) | null }) {
+  const ctl = getController();
+  const t = s.main.timer;
+  const last = s.main.lastSetup;
+  const task = last?.taskId ? s.main.tasks.find((x) => x.id === last.taskId && !x.done) : undefined;
+  const proj = s.main.projects.find((x) => x.id === (task?.projectId ?? last?.projectId));
+  const bookmark = task ? task.next : s.main.bookmark?.text;
+  const mode = last?.mode ?? 'pomodoro';
+  const custom = mode === 'custom' || mode === 'flexible' ? last?.minutes : undefined;
+  const mins = mode === 'stopwatch' ? null : (custom ?? (mode === 'deep' ? t.deepMin : mode === 'sprint' ? t.sprintMin : t.pomodoroMin));
+  const name = s.main.prefs.displayName;
+  const soundWaiting = !audio.ready && !s.main.audio.muted && Object.values(s.main.audio.layers).some((v) => v > 0.001);
+  const start = (m: typeof mode | 'juststart') => {
+    audio.unlock();
+    const ok = ctl.start({ mode: m, minutes: m === 'juststart' ? undefined : custom, taskId: task?.id, projectId: task?.projectId, kind: last?.kind, cycle: ctl.cycleToday() + 1, roll: t.justStartRoll });
+    if (!ok) ui.toast('A session is already running in another tab.', { tone: 'warn' });
+    onClose();
+  };
+  return (
+    <div className="onboard welcome" role="dialog" aria-label="Welcome back" data-testid="welcome">
+      <button className="icon-btn corner" onClick={onClose} aria-label="Dismiss" data-testid="welcome-close">
+        <Icon name="x" />
+      </button>
+      <div className="kicker">Welcome back{name ? `, ${name}` : ''}</div>
+      <h1>{proj ? `Ready to continue your ${proj.name.toLowerCase()}?` : 'Your desk is as you left it.'}</h1>
+      {bookmark && (
+        <p className="bookmark" data-testid="welcome-bookmark">
+          <span className="kicker">Next</span> <span>{bookmark}</span>
+        </p>
+      )}
+      <div className="onboard-actions">
+        <button className="btn primary big" onClick={() => start(mode)} data-testid="welcome-start">
+          <Icon name="play" fill />
+          <span className="clip">
+            {task ? `Continue “${task.title}”` : 'Start studying'}
+            {mins ? ` · ${mins} min` : ' · stopwatch'}
+          </span>
+        </button>
+        <button className="btn" onClick={() => start('juststart')} data-testid="welcome-just">
+          🌱 Just start — 5 minutes{t.justStartRoll ? ', then keep going' : ', then stop'}
+        </button>
+        <div className="row wrap">
+          {onCorner && (
+            <button className="btn small" onClick={onCorner} data-testid="welcome-corner">
+              🪑 Return to my corner
+            </button>
+          )}
+          <button
+            className="btn small ghost"
+            onClick={() => {
+              onClose();
+              ui.open('focus');
+            }}
+          >
+            More options
+          </button>
+        </div>
+      </div>
+      <span className="hint">
+        Nothing starts until you press a button.{soundWaiting ? ' Your sound mix stays off until you start a session or press the speaker.' : ''}
+      </span>
+    </div>
+  );
+}
+
+function RestCard({ todayMs, sessions }: { todayMs: number; sessions: number }) {
+  return (
+    <div className="rest-card" role="status" data-testid="rest">
+      <div className="kicker">Enough for today</div>
+      <p>
+        {sessions > 0 ? `${fmtDuration(todayMs)} of focus across ${sessions} session${sessions === 1 ? '' : 's'}. ` : ''}
+        It is all saved. The room will keep.
+      </p>
+      <span className="hint">You can close this tab now. Nothing here needs you until you want it.</span>
+      <button className="btn small ghost" onClick={() => ui.rest(false)} data-testid="rest-stay">
+        Stay a while
+      </button>
     </div>
   );
 }
@@ -187,11 +270,11 @@ export function Logo({ size = 26 }: { size?: number }) {
 // ---------------------------------------------------------------- app
 
 const DOCK: { id: Exclude<PanelId, null>; label: string; icon: string; key: string }[] = [
-  { id: 'tasks', label: 'Planner', icon: 'book', key: 'T' },
+  { id: 'tasks', label: 'Tasks', icon: 'book', key: 'T' },
   { id: 'progress', label: 'Progress', icon: 'chart', key: 'G' },
-  { id: 'sanctuary', label: 'Sanctuary', icon: 'home', key: 'B' },
+  { id: 'sanctuary', label: 'My room', icon: 'home', key: 'B' },
   { id: 'sky', label: 'Sky', icon: 'star', key: 'K' },
-  { id: 'rooms', label: 'Rooms', icon: 'users', key: 'R' },
+  { id: 'rooms', label: 'Friends', icon: 'users', key: 'R' },
   { id: 'audio', label: 'Sound', icon: 'music', key: 'S' },
 ];
 
@@ -206,6 +289,15 @@ export default function App() {
   const [selfEmote, setSelfEmote] = useState<{ text: string; at: number } | undefined>();
   const [presetTask, setPresetTask] = useState<string | undefined>();
   const [audible, setAudible] = useState(false);
+  const [welcome, setWelcome] = useState(true);
+  const [vw, setVw] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const on = () => setVw(window.innerWidth);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  // A narrow window is the study-companion view: timer, task and sound, without the 3D room.
+  const compact = vw < 560;
   const sysReduced = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, []);
   const session = s.active.session;
   const p = s.main.prefs;
@@ -221,16 +313,10 @@ export default function App() {
 
   // Audio follows saved preferences and waits for a first gesture.
   useEffect(() => audio.sync(s.main.audio), [s.main.audio]);
+  // Sound never starts from a stray click: only from a sound control or from starting a session.
   useEffect(() => {
-    const unlock = () => audio.unlock();
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
     const off = audio.onChange(() => setAudible(audio.audible));
-    return () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
-      off();
-    };
+    return () => void off();
   }, []);
 
   const w = useMemo(() => wallet(s.main, s.history), [s.main, s.history]);
@@ -259,6 +345,7 @@ export default function App() {
           worldRef.current?.celebrate();
           if (e.type === 'completed') notify('Session complete', `${fmtDuration(e.record.focusMs)} of focus · +${e.record.coins} coins`);
           announce(e);
+          if (e.record.coins > 0 && takeHint('shop')) ui.toast('Coins buy things for your room — lamps, plants, a companion.', { glyph: '🪴', ms: 9000, action: { label: 'See the shop', run: () => ui.open('sanctuary', 'shop') } });
           break;
         case 'grants':
           audio.cue('coin');
@@ -289,7 +376,12 @@ export default function App() {
     const onPick = (e: Event) => {
       const a = (e as CustomEvent<string>).detail;
       const focusing = !!getController().active;
-      if (a === 'lamp') return setPrefs({ lampOn: !getStoreMain().prefs.lampOn });
+      if (a === 'lamp') {
+        const on = !getStoreMain().prefs.lampOn;
+        setPrefs({ lampOn: on });
+        if (!on && !focusing && noteDiscovery('wall-stars')) ui.toast(`${DISCOVERIES['wall-stars'].title}. Look at the wall.`, { glyph: '✨', ms: 7000, action: { label: 'Field notes', run: () => ui.open('notes') } });
+        return;
+      }
       const map: Record<string, [PanelId, string]> = {
         focus: ['focus', ''], tasks: ['tasks', 'tasks'], today: ['tasks', 'today'], audio: ['audio', ''], capsules: ['capsules', ''], wardrobe: ['sanctuary', 'wardrobe'],
         achievements: ['progress', 'achievements'], history: ['progress', 'history'], sky: ['sky', ''], decorate: ['sanctuary', 'decorate'],
@@ -306,7 +398,16 @@ export default function App() {
     };
     const onSecret = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
-      if (id === 'companion-pats' && awardSecret(id, 'Secret · A well-loved companion', 15)) ui.toast('Your companion is delighted. You found a secret.  +15', { tone: 'good', glyph: '💛', ms: 6000 });
+      // Discoveries wait politely: nothing surfaces while a session is running.
+      if (getController().active) return;
+      if (id === 'companion-pats') {
+        if (awardSecret(id, 'Secret · A well-loved companion', 15)) ui.toast('Your companion is delighted. You found a secret.  +15', { tone: 'good', glyph: '💛', ms: 6000 });
+        return;
+      }
+      const d = DISCOVERIES[id];
+      if (!d) return;
+      noteDiscovery(id);
+      ui.toast(d.text, { glyph: '📖', ms: 12000, action: { label: 'Field notes', run: () => ui.open('notes') } });
     };
     const onEmote = (e: Event) => setSelfEmote({ text: (e as CustomEvent<string>).detail, at: Date.now() });
     window.addEventListener('qw-pick', onPick);
@@ -329,6 +430,13 @@ export default function App() {
     else world.preset('overview');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world, p.env]);
+
+  const returnToCorner = () => {
+    const c = getStoreMain().corner;
+    if (!restoreCorner() || !c) return;
+    if (c.camera) worldRef.current?.setCamera(c.camera);
+    ui.toast('Back in your corner.', { glyph: '🪑', tone: 'good' });
+  };
 
   // Invite links open the rooms panel with the invite filled in.
   useEffect(() => {
@@ -376,8 +484,10 @@ export default function App() {
 
   const tod: TimeOfDay = p.timeOfDay === 'auto' ? todFromClock(new Date(now)) : p.timeOfDay;
   const panelOpen = u.panel !== null && u.panel !== 'sky';
-  const use3d = p.quality !== 'off' && !fail;
-  const showHot = !session && !u.panel && s.main.onboarded && !s.active.summaryId;
+  const use3d = p.quality !== 'off' && !fail && !compact;
+  const showWelcome = welcome && s.main.onboarded && !session && !s.active.summaryId && !u.panel && !u.rest && completed.length > 0;
+  const cornerAway = !!s.main.corner && (s.main.corner.env !== p.env || JSON.stringify(s.main.corner.camera) !== JSON.stringify(p.camera[p.env]) || JSON.stringify(s.main.corner.layers) !== JSON.stringify(Object.fromEntries(Object.entries(s.main.audio.layers).filter(([, v]) => v > 0.001))));
+  const showHot = !session && !u.panel && s.main.onboarded && !s.active.summaryId && !u.rest;
 
   const worldState: WorldState = useMemo(
     () => ({
@@ -400,9 +510,11 @@ export default function App() {
       guests,
       calm: focusing && session?.status === 'running',
       hotspots: showHot,
+      calmVisuals: p.calmVisuals,
+      resting: u.rest,
       selfEmote,
     }),
-    [p.env, s.main.layout, p.quality, tod, reduced, s.main.avatar, p.companion, p.companionAcc, p.lampOn, pose, session?.kind, progress === null ? null : Math.round(progress * 200), focusMin, info, growth, guests, focusing, session?.status, showHot, selfEmote],
+    [p.env, s.main.layout, p.quality, tod, reduced, s.main.avatar, p.companion, p.companionAcc, p.lampOn, pose, session?.kind, progress === null ? null : Math.round(progress * 200), focusMin, info, growth, guests, focusing, session?.status, showHot, selfEmote, p.calmVisuals, u.rest],
   );
 
   // ---- presence for friend rooms (never includes tasks or notes)
@@ -425,13 +537,13 @@ export default function App() {
   // ---- document title reflects the timer even when the tab is in the background
   useEffect(() => {
     if (!session) {
-      document.title = s.active.summaryId ? '✓ Session complete — Quietwick' : 'Quietwick — a cozy study world';
+      document.title = s.active.summaryId ? '✓ Session complete — Quietwick' : u.rest ? 'Resting — Quietwick' : 'Quietwick — a cozy study world';
       return;
     }
     const open = session.plannedMs === 0 || (session.mode === 'juststart' && session.plannedMs > 5 * MIN);
     const t = fmtClock(open ? elapsed : E.remainingMs(session, now));
     document.title = `${session.status === 'paused' ? '⏸ ' : ''}${t} · ${session.phase === 'break' ? 'Break' : 'Focus'} — Quietwick`;
-  }, [session, Math.floor(now / 1000), s.active.summaryId]);
+  }, [session, Math.floor(now / 1000), s.active.summaryId, u.rest]);
 
   // ---- keyboard
   useEffect(() => {
@@ -453,7 +565,10 @@ export default function App() {
         else ui.open('focus');
         return;
       }
-      if (k === 'm') return setAudio({ muted: !getStoreMain().audio.muted });
+      if (k === 'm') {
+        if (getStoreMain().audio.muted) audio.unlock();
+        return setAudio({ muted: !getStoreMain().audio.muted });
+      }
       if (k === 'z') return setPrefs({ zen: !getStoreMain().prefs.zen });
       if (k === 'p' && act && act.phase === 'focus') {
         e.preventDefault();
@@ -461,7 +576,7 @@ export default function App() {
       }
       if (['1', '2', '3', '4'].includes(k)) return worldRef.current?.preset((['overview', 'desk', 'closeup', 'window'] as CameraPreset[])[Number(k) - 1]);
       const quiet = !!act && act.phase === 'focus';
-      const map: Record<string, PanelId> = { f: 'focus', t: 'tasks', g: 'progress', b: 'sanctuary', k: 'sky', r: 'rooms', s: 'audio' };
+      const map: Record<string, PanelId> = { f: 'focus', t: 'tasks', g: 'progress', b: 'sanctuary', k: 'sky', r: 'rooms', s: 'audio', n: 'notes' };
       const target = map[k];
       if (!target) return;
       if (target === 'focus' && act) return;
@@ -472,27 +587,32 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    if (session || u.panel || u.rest) setWelcome(false);
+  }, [!!session, u.panel, u.rest]);
+
   const summary = s.active.summaryId ? s.history.sessions.find((r) => r.id === s.active.summaryId) : null;
   const zen = p.zen && focusing;
   const env = ENV_BY_ID[p.env];
   const wide = window.innerWidth > 900;
-  const shift = !wide ? 0 : panelOpen ? Math.min(440, window.innerWidth * 0.36) / 2 : !s.main.onboarded && !session ? -Math.min(420, window.innerWidth * 0.3) / 2 : 0;
+  const shift = !wide ? 0 : panelOpen ? Math.min(440, window.innerWidth * 0.36) / 2 : (!s.main.onboarded && !session) || showWelcome ? -Math.min(420, window.innerWidth * 0.3) / 2 : 0;
+  const soundPaused = !audio.ready && !s.main.audio.muted && Object.values(s.main.audio.layers).some((v) => v > 0.001);
 
   return (
-    <div className={`app${session ? ' in-session' : ''}${zen ? ' zen' : ''}${panelOpen ? ' with-panel' : ''}`}>
+    <div className={`app${session ? ' in-session' : ''}${zen ? ' zen' : ''}${panelOpen ? ' with-panel' : ''}${compact ? ' compact' : ''}${u.rest ? ' resting' : ''}${p.calmVisuals ? ' calm' : ''}${p.textLarge ? ' text-large' : ''}${p.highContrast ? ' hi-contrast' : ''}`}>
       {use3d ? (
         <Boundary fallback={<StillScene reason="The 3D room hit an error. Your timer, tasks and rewards all still work." env={p.env} />}>
           <WorldHost state={worldState} onReady={setWorld} onFail={setFail} shift={shift} />
         </Boundary>
       ) : (
-        <StillScene env={p.env} reason={fail ? `${fail} Showing a still picture instead — the timer, tasks, rewards and sound all work the same.` : '3D is switched off. Turn it back on in Settings › Graphics.'} />
+        <StillScene env={p.env} reason={compact ? 'Compact view — timer, task and sound only. Widen the window to step back into the room.' : fail ? `${fail} Showing a still picture instead — the timer, tasks, rewards and sound all work the same.` : '3D is switched off. Turn it back on in Settings › Graphics.'} />
       )}
       <div className="vignette" aria-hidden="true" />
 
       <header className="topbar">
-        <div className="brand">
+        <button className="brand" onClick={() => !session && ui.toggle('notes')} title="Wick’s field notes (N)" aria-label="Quietwick — open Wick’s field notes" data-testid="brand">
           <Logo /> <span>Quietwick</span>
-        </div>
+        </button>
         <button className="pill" onClick={() => !session && ui.toggle('sanctuary', 'places')} disabled={!!session} title="Change room" data-testid="env-pill">
           <Icon name="moon" size={15} /> {env.name}
         </button>
@@ -513,15 +633,27 @@ export default function App() {
         <button className="pill coin" onClick={() => !session && ui.toggle('sanctuary', 'shop')} title="Coins — earned by focusing" data-testid="coins">
           <Icon name="coin" size={16} /> <span data-testid="coin-count">{w.coins}</span>
         </button>
-        <button className="icon-btn" onClick={() => { audio.unlock(); setAudio({ muted: !s.main.audio.muted }); }} aria-label={s.main.audio.muted ? 'Unmute' : 'Mute'} aria-pressed={s.main.audio.muted} title="Mute (M)" data-testid="top-mute">
-          <Icon name={s.main.audio.muted ? 'mute' : 'sound'} />
+        <button
+          className={`icon-btn${soundPaused ? ' waiting' : ''}`}
+          onClick={() => {
+            const wasReady = audio.ready;
+            audio.unlock();
+            // The first press after a reload brings your saved mix back; after that it is a mute switch.
+            if (wasReady || s.main.audio.muted) setAudio({ muted: !s.main.audio.muted });
+          }}
+          aria-label={s.main.audio.muted ? 'Unmute sound' : soundPaused ? 'Resume your sound mix' : 'Mute sound'}
+          aria-pressed={s.main.audio.muted}
+          title={s.main.audio.muted ? 'Muted — press to unmute (M)' : soundPaused ? 'Sound is off until you start a session or press here' : 'Mute (M)'}
+          data-testid="top-mute"
+        >
+          <Icon name={s.main.audio.muted || soundPaused ? 'mute' : 'sound'} />
         </button>
         <button className="icon-btn" onClick={() => ui.toggle('settings')} aria-label="Settings" title="Settings">
           <Icon name="gear" />
         </button>
       </header>
 
-      {use3d && !session && s.main.onboarded && (
+      {use3d && !session && s.main.onboarded && !showWelcome && !u.rest && (
         <nav className="cams" aria-label="Camera views">
           {(['overview', 'desk', 'closeup', 'window'] as CameraPreset[]).map((c, i) => (
             <button key={c} onClick={() => world?.preset(c)} title={`${['Whole room', 'Desk', 'Close-up', 'Window'][i]} (${i + 1})`} aria-label={`Camera: ${['whole room', 'desk', 'close-up', 'window'][i]}`}>
@@ -532,8 +664,10 @@ export default function App() {
       )}
 
       {!s.main.onboarded && !session && <Onboarding />}
+      {showWelcome && <WelcomeBack s={s} onClose={() => setWelcome(false)} onCorner={cornerAway ? returnToCorner : null} />}
+      {u.rest && !session && <RestCard todayMs={sum.todayMs} sessions={completed.filter((r) => dayKey(r.endedAt) === today).length} />}
 
-      {s.main.onboarded && !session && !summary && (
+      {s.main.onboarded && !session && !summary && !u.rest && (
         <nav className="dock" aria-label="Main">
           <button className="dock-main" onClick={() => { setPresetTask(undefined); ui.toggle('focus'); }} data-testid="dock-focus" title="Start a focus session (F)">
             <Icon name="flame" size={22} fill /> <span>Focus</span>
@@ -556,7 +690,8 @@ export default function App() {
       {u.panel === 'focus' && !session && <FocusPanel key={presetTask ?? 'f'} s={s} presetTask={presetTask} />}
       {u.panel === 'tasks' && <TasksPanel s={s} onStart={(id) => { if (session) { ctl.setTask(id, s.main.tasks.find((t) => t.id === id)?.projectId); ui.close(); ui.toast('This session now counts toward that task.'); } else { setPresetTask(id); ui.open('focus'); } }} />}
       {u.panel === 'progress' && <ProgressPanel s={s} now={now} />}
-      {u.panel === 'sanctuary' && <SanctuaryPanel s={s} />}
+      {u.panel === 'sanctuary' && <SanctuaryPanel s={s} getCamera={() => world?.getCamera()} onReturn={returnToCorner} />}
+      {u.panel === 'notes' && <NotesPanel s={s} />}
       {u.panel === 'audio' && <AudioPanel s={s} />}
       {u.panel === 'capsules' && <CapsulesPanel s={s} />}
       {u.panel === 'rooms' && <RoomsPanel s={s} onJoin={joinRoom} />}

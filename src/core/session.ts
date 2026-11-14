@@ -91,7 +91,19 @@ export class SessionController {
       );
       return { session: created, summaryId: null };
     });
-    if (created) this.emit({ type: 'started', session: created });
+    if (created) {
+      const c = created as ActiveSession;
+      // Remember this setup so "start again" is one click next time. Just Start is a way in, not a routine.
+      if (c.mode !== 'juststart') {
+        this.store.update('main', (m) => ({
+          ...m,
+          lastSetup: { mode: c.mode, minutes: c.plannedMs ? Math.round(c.plannedMs / MIN) : undefined, kind: c.kind, taskId: c.taskId, projectId: c.projectId, at: now },
+        }));
+      } else if (c.taskId) {
+        this.store.update('main', (m) => (m.lastSetup ? { ...m, lastSetup: { ...m.lastSetup, taskId: c.taskId, projectId: c.projectId, at: now } } : m));
+      }
+      this.emit({ type: 'started', session: c });
+    }
     return created;
   }
 
@@ -232,7 +244,7 @@ export class SessionController {
     if (cur.phase === 'break') return this.endBreak(true);
 
     // "Just Start": the first five minutes roll on quietly instead of stopping you.
-    if (cur.mode === 'juststart' && cur.plannedMs < 60 * MIN) {
+    if (cur.mode === 'juststart' && cur.roll !== false && cur.plannedMs < 60 * MIN) {
       this.store.update('active', (a) => (a.session && a.session.id === cur.id ? { ...a, session: E.extend(a.session, 10 * MIN) } : a));
       if (cur.plannedMs === 5 * MIN) this.emit({ type: 'rolling' });
       return;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 
 // ---------------------------------------------------------------- ephemeral UI state
 
-export type PanelId = 'focus' | 'tasks' | 'progress' | 'sanctuary' | 'sky' | 'rooms' | 'audio' | 'capsules' | 'settings' | null;
+export type PanelId = 'focus' | 'tasks' | 'progress' | 'sanctuary' | 'sky' | 'rooms' | 'audio' | 'capsules' | 'settings' | 'notes' | null;
 
 export interface Toast {
   id: number;
@@ -17,9 +17,10 @@ interface UiState {
   tab: string;
   toasts: Toast[];
   park: boolean;
+  rest: boolean;
 }
 
-let state: UiState = { panel: null, tab: '', toasts: [], park: false };
+let state: UiState = { panel: null, tab: '', toasts: [], park: false, rest: false };
 const listeners = new Set<() => void>();
 let toastId = 1;
 
@@ -30,20 +31,24 @@ function set(patch: Partial<UiState>) {
 
 export const ui = {
   open(panel: PanelId, tab = '') {
-    set({ panel, tab, park: false });
+    set({ panel, tab, park: false, rest: false });
   },
   close() {
     set({ panel: null, tab: '' });
   },
   toggle(panel: Exclude<PanelId, null>, tab = '') {
     if (state.panel === panel && (!tab || state.tab === tab)) set({ panel: null, tab: '' });
-    else set({ panel, tab, park: false });
+    else set({ panel, tab, park: false, rest: false });
   },
   setTab(tab: string) {
     set({ tab });
   },
   park(on: boolean) {
     set({ park: on });
+  },
+  /** "Enough for today": the room settles and nothing asks for anything. */
+  rest(on: boolean) {
+    set({ rest: on, panel: on ? null : state.panel });
   },
   toast(text: string, opts: Partial<Omit<Toast, 'id' | 'text'>> & { ms?: number } = {}) {
     const id = toastId++;
@@ -121,7 +126,7 @@ export function Sheet({ title, kicker, onClose, children, wide, footer }: { titl
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     // Move focus into the sheet so keyboard users land in it.
-    ref.current?.querySelector<HTMLElement>('[data-autofocus], h2')?.focus();
+    (ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? ref.current?.querySelector<HTMLElement>('h2'))?.focus();
   }, []);
   return (
     <aside ref={ref} className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>

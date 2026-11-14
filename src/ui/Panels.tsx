@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { LAYERS, PRESETS, audio } from '../audio/engine';
-import { capsuleReady, deleteCapsule, openCapsule, sealCapsule, setAudio, setLayer, setPrefs, setTimer } from '../core/actions';
+import { COMFORT_PRESETS, capsuleReady, deleteCapsule, openCapsule, resetComfort, sealCapsule, setAudio, setFavoriteMix, setLayer, setPrefs, setTimer } from '../core/actions';
 import { ENV_BY_ID } from '../core/catalog';
 import { getStore, type Slices } from '../core/store';
 import { addDays, dayKey, sanitizeText } from '../core/util';
@@ -9,6 +9,11 @@ import type { World } from '../world/World';
 import { Empty, Icon, Sheet, Toggle, ui } from './common';
 
 // ---------------------------------------------------------------- audio
+
+const sameMix = (a: Record<string, number>, b: Record<string, number>) => {
+  const on = (m: Record<string, number>) => Object.entries(m).filter(([, v]) => v > 0.001).map(([k]) => k).sort().join(',');
+  return on(a) === on(b);
+};
 
 export function AudioPanel({ s }: { s: Slices }) {
   const a = s.main.audio;
@@ -23,85 +28,116 @@ export function AudioPanel({ s }: { s: Slices }) {
     setAudio({ layers: { ...layers } });
   };
   const env = ENV_BY_ID[s.main.prefs.env];
+  const activeCount = Object.values(a.layers).filter((v) => v > 0.001).length;
+  const others = Object.entries(a.layers).some(([k, v]) => v > 0.001 && k !== 'rain' && k !== 'patter');
+  const QUICK: { id: string; label: string; glyph: string; layers: Record<string, number> | null }[] = [
+    { id: 'silence', label: 'Silence', glyph: '🤫', layers: {} },
+    { id: 'rain', label: 'Rainfall', glyph: '🌧', layers: { rain: 0.4 } },
+    { id: 'patter', label: 'Gentle rain', glyph: '💧', layers: { patter: 0.45 } },
+    { id: 'favorite', label: 'Favourite mix', glyph: '★', layers: a.favorite ?? null },
+  ];
   return (
     <Sheet title="Sound" kicker="The radio" onClose={ui.close}>
       {audio.failed && <div className="notice warn">This browser would not start audio, so the mixer is silent. Everything else works as usual.</div>}
       {!audio.failed && !audio.ready && (
         <div className="notice">
-          <span className="hint">Browsers only allow sound after you interact with the page.</span>
+          <span className="hint">Nothing plays until you choose something here. Browsers also require a click before any sound can start.</span>
           <button className="btn small primary" onClick={() => audio.unlock()}>
             Turn the radio on
           </button>
         </div>
       )}
+
+      <div className="quick-sounds" role="group" aria-label="Quick sound choices">
+        {QUICK.map((q) => {
+          const on = q.layers !== null && (q.id === 'silence' ? activeCount === 0 : activeCount > 0 && sameMix(a.layers, q.layers));
+          return (
+            <button key={q.id} className={`quick${on ? ' on' : ''}`} aria-pressed={on} disabled={q.layers === null} title={q.layers === null ? 'Save a favourite below first' : undefined} onClick={() => q.layers && applyPreset(q.layers)} data-testid={`quick-${q.id}`}>
+              <span aria-hidden="true">{q.glyph}</span>
+              {q.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="row between">
+        <span className="hint">{a.favorite ? 'Favourite mix saved.' : 'No favourite mix yet.'}</span>
+        <button className="btn small" disabled={activeCount === 0} onClick={() => { setFavoriteMix(); ui.toast('Saved as your favourite mix.', { tone: 'good' }); }} data-testid="save-favorite">
+          ★ Save what is playing as favourite
+        </button>
+      </div>
+
       <section className="card">
         <div className="row between">
           <strong>Master volume</strong>
           <button className={`btn small${a.muted ? ' warn' : ''}`} aria-pressed={a.muted} onClick={() => { audio.unlock(); setAudio({ muted: !a.muted }); }} data-testid="mute">
-            <Icon name={a.muted ? 'mute' : 'sound'} size={16} /> {a.muted ? 'Muted' : 'Mute'}
+            <Icon name={a.muted ? 'mute' : 'sound'} size={16} /> {a.muted ? 'Muted — tap to unmute' : 'Mute everything'}
           </button>
         </div>
         <input type="range" min={0} max={1} step={0.01} value={a.master} onChange={(e) => { audio.unlock(); setAudio({ master: Number(e.target.value) }); }} aria-label="Master volume" data-testid="master-volume" />
-        <span className="hint">Mute and every level are saved. Changing rooms or reloading never turns sound back on.</span>
+        <span className="hint">Mute and every level are saved. Reloading or changing rooms never turns sound back on, and changes fade in rather than jump.</span>
       </section>
 
-      <h4 className="sect">Presets</h4>
-      <div className="row wrap">
-        <button className="chip" onClick={() => applyPreset(env.sounds)}>
-          {env.name.replace('The ', '')}
-        </button>
-        {PRESETS.map((p) => (
-          <button key={p.name} className="chip" onClick={() => applyPreset(p.layers)}>
-            {p.name}
+      <details className="more" open={others || undefined} data-testid="more-sounds">
+        <summary>More sounds — the full mixer ({LAYERS.length} layers)</summary>
+        <ul className="mixer">
+          {LAYERS.map((l) => {
+            const v = a.layers[l.id] ?? 0;
+            return (
+              <li key={l.id} className={v > 0.001 ? 'on' : ''}>
+                <span className="mix-glyph" aria-hidden="true">{l.glyph}</span>
+                <div>
+                  <label htmlFor={`mix-${l.id}`}>{l.name}</label>
+                  <span className="hint">{l.hint}</span>
+                </div>
+                <input id={`mix-${l.id}`} type="range" min={0} max={1} step={0.01} value={v} onChange={(e) => { audio.unlock(); setLayer(l.id, Number(e.target.value)); }} data-testid={`layer-${l.id}`} />
+                <output>{Math.round(v * 100)}%</output>
+              </li>
+            );
+          })}
+        </ul>
+        <h4 className="sect">Presets</h4>
+        <div className="row wrap">
+          <button className="chip" onClick={() => applyPreset(env.sounds)}>
+            {env.name.replace('The ', '')}
           </button>
-        ))}
-        {a.customPresets.map((p) => (
-          <span key={p.name} className="chip custom">
-            <button onClick={() => applyPreset(p.layers)}>★ {p.name}</button>
-            <button aria-label={`Delete preset ${p.name}`} onClick={() => setAudio({ customPresets: a.customPresets.filter((x) => x.name !== p.name) })}>
-              <Icon name="x" size={12} />
+          {PRESETS.map((p) => (
+            <button key={p.name} className="chip" onClick={() => applyPreset(p.layers)}>
+              {p.name}
             </button>
-          </span>
-        ))}
-      </div>
-      <form
-        className="quick-add"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const clean = sanitizeText(name, 24);
-          if (!clean) return;
-          const layers = Object.fromEntries(Object.entries(a.layers).filter(([, v]) => v > 0.001));
-          setAudio({ customPresets: [...a.customPresets.filter((p) => p.name !== clean), { name: clean, layers }].slice(-8) });
-          setName('');
-          ui.toast('Preset saved.', { tone: 'good' });
-        }}
-      >
-        <input value={name} maxLength={24} placeholder="Save the current mix as…" onChange={(e) => setName(e.target.value)} aria-label="Preset name" />
-        <button className="btn small" type="submit" disabled={!name.trim()}>
-          Save mix
-        </button>
-      </form>
+          ))}
+          {a.customPresets.map((p) => (
+            <span key={p.name} className="chip custom">
+              <button onClick={() => applyPreset(p.layers)}>★ {p.name}</button>
+              <button aria-label={`Delete preset ${p.name}`} onClick={() => setAudio({ customPresets: a.customPresets.filter((x) => x.name !== p.name) })}>
+                <Icon name="x" size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+        <form
+          className="quick-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const clean = sanitizeText(name, 24);
+            if (!clean) return;
+            const layers = Object.fromEntries(Object.entries(a.layers).filter(([, v]) => v > 0.001));
+            setAudio({ customPresets: [...a.customPresets.filter((p) => p.name !== clean), { name: clean, layers }].slice(-8) });
+            setName('');
+            ui.toast('Preset saved.', { tone: 'good' });
+          }}
+        >
+          <input value={name} maxLength={24} placeholder="Save the current mix as…" onChange={(e) => setName(e.target.value)} aria-label="Preset name" />
+          <button className="btn small" type="submit" disabled={!name.trim()}>
+            Save mix
+          </button>
+        </form>
+        <Toggle checked={s.main.prefs.envSound} onChange={(v) => setPrefs({ envSound: v })} label="Rooms bring their own sound" hint="Off by default: your mix stays the same wherever you sit. On: moving rooms fades to that room's soundscape. Mute and master volume are never touched either way." />
+      </details>
 
-      <h4 className="sect">Layers</h4>
-      <ul className="mixer">
-        {LAYERS.map((l) => {
-          const v = a.layers[l.id] ?? 0;
-          return (
-            <li key={l.id} className={v > 0.001 ? 'on' : ''}>
-              <span className="mix-glyph" aria-hidden="true">{l.glyph}</span>
-              <div>
-                <label htmlFor={`mix-${l.id}`}>{l.name}</label>
-                <span className="hint">{l.hint}</span>
-              </div>
-              <input id={`mix-${l.id}`} type="range" min={0} max={1} step={0.01} value={v} onChange={(e) => { audio.unlock(); setLayer(l.id, Number(e.target.value)); }} data-testid={`layer-${l.id}`} />
-              <output>{Math.round(v * 100)}%</output>
-            </li>
-          );
-        })}
-      </ul>
-      <Toggle checked={s.main.prefs.envSound} onChange={(v) => setPrefs({ envSound: v })} label="Rooms bring their own sound" hint="Moving to another room loads its soundscape. Mute and master volume are left exactly as you set them." />
-      <Toggle checked={a.cues} onChange={(v) => setAudio({ cues: v })} label="Chimes for session end, break end and rewards" hint="Follows the master volume and mute." />
-      <span className="hint">Every sound is generated in your browser. No audio files, no streaming, nothing licensed.</span>
+      <Toggle checked={a.cues} onChange={(v) => setAudio({ cues: v })} label="Chimes for session end, break end and rewards" hint="Follows the master volume and mute. Every chime also has a visible signal, so nothing depends on hearing it." />
+      <p className="hint comfort-note">
+        Keep sound at a level that feels comfortable to you, and switch it off if it ever stops being pleasant. The percentages here are relative to your device’s own volume, not a measure of loudness. Everything is generated in your browser — no audio files, no streaming.
+      </p>
     </Sheet>
   );
 }
@@ -355,7 +391,8 @@ const SHORTCUTS: [string, string][] = [
   ['F', 'Open the clock (focus)'],
   ['T', 'Planner'],
   ['G', 'Progress'],
-  ['B', 'Sanctuary (shop, decorate, wardrobe)'],
+  ['B', 'My room (shop, decorate, wardrobe)'],
+  ['N', 'Wick’s field notes'],
   ['K', 'Your sky'],
   ['R', 'Study rooms'],
   ['S', 'Sound mixer'],
@@ -372,6 +409,38 @@ export function SettingsPanel({ s, world }: { s: Slices; world: World | null }) 
   const [perf, setPerf] = useState<ReturnType<World['stats']> | null>(null);
   return (
     <Sheet title="Settings" onClose={ui.close}>
+      <h4 className="sect">Comfort</h4>
+      <p className="hint">Set things up the way you focus best. Presets only flip the switches they list; every switch stays yours to change.</p>
+      <div className="presets">
+        {COMFORT_PRESETS.map((c) => (
+          <button key={c.id} className="preset" onClick={() => { c.apply(); ui.toast(`${c.name} applied.`, { tone: 'good' }); }} data-testid={`comfort-${c.id}`}>
+            <strong>{c.name}</strong>
+            {c.changes.map((x) => (
+              <span key={x} className="hint">· {x}</span>
+            ))}
+          </button>
+        ))}
+      </div>
+      <Toggle checked={p.reducedMotion} onChange={(v) => setPrefs({ reducedMotion: v })} label="Reduce motion" hint="Stills sway, flicker and camera glides. Your system setting is respected automatically as well." />
+      <Toggle checked={p.calmVisuals} onChange={(v) => setPrefs({ calmVisuals: v })} label="Still weather" hint="Hides falling rain and snow and stops the hotspot pulse." />
+      <Toggle checked={p.zen} onChange={(v) => setPrefs({ zen: v })} label="Quiet view while focusing" hint="Hides the top bar and dims the controls during a session (Z)." />
+      <Toggle checked={p.textLarge} onChange={(v) => setPrefs({ textLarge: v })} label="Larger text and controls" />
+      <Toggle checked={p.highContrast} onChange={(v) => setPrefs({ highContrast: v })} label="Stronger contrast" hint="Brighter secondary text, firmer borders, solid panels." />
+      <div className="field">
+        <span>While focusing, the timer shows</span>
+        <div className="row wrap" role="radiogroup" aria-label="Timer display">
+          {([['countdown', 'Time left'], ['elapsed', 'Time so far'], ['hidden', 'Nothing — just a progress bar']] as const).map(([id, label]) => (
+            <button key={id} role="radio" aria-checked={p.timerView === id} className={`chip${p.timerView === id ? ' on' : ''}`} onClick={() => setPrefs({ timerView: id })} data-testid={`timer-${id}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Toggle checked={s.main.timer.halfwayCue} onChange={(v) => setTimer({ halfwayCue: v })} label="Gentle halfway chime" hint="One soft note at the midpoint of sessions of ten minutes or more." />
+      <button className="btn small ghost" onClick={() => { resetComfort(); ui.toast('Comfort settings reset.'); }}>
+        Reset comfort settings
+      </button>
+
       <h4 className="sect">Graphics</h4>
       <div className="row wrap" role="radiogroup" aria-label="Graphics quality">
         {(
@@ -388,7 +457,6 @@ export function SettingsPanel({ s, world }: { s: Slices; world: World | null }) 
         ))}
       </div>
       <span className="hint">While you focus the room renders at half the frame rate, and it stops rendering entirely when the tab is hidden. The timer never depends on it.</span>
-      <Toggle checked={p.reducedMotion} onChange={(v) => setPrefs({ reducedMotion: v })} label="Reduce motion" hint="Stills weather, sway and camera glides. Follows your system setting by default." />
       <div className="row wrap" role="radiogroup" aria-label="Time of day">
         {(['auto', 'dawn', 'day', 'dusk', 'night'] as const).map((t) => (
           <button key={t} role="radio" aria-checked={p.timeOfDay === t} className={`chip${p.timeOfDay === t ? ' on' : ''}`} onClick={() => setPrefs({ timeOfDay: t })}>
@@ -428,6 +496,12 @@ export function SettingsPanel({ s, world }: { s: Slices; world: World | null }) 
           </div>
         ))}
       </dl>
+
+      <h4 className="sect">Your data</h4>
+      <p className="hint">Everything is kept in this browser only — it is not backed up or synced anywhere. A backup file is the way to protect it or move it to another device.</p>
+      <button className="btn small" onClick={() => ui.open('progress', 'data')}>
+        Back up or restore…
+      </button>
 
       <h4 className="sect">About</h4>
       <p className="hint">

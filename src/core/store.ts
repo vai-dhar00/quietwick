@@ -24,9 +24,11 @@ export interface Slices {
   history: HistoryState;
 }
 
+export const SCHEMA_VERSION = 2;
+
 export function defaultMain(now = Date.now()): MainState {
   return {
-    version: 1,
+    version: SCHEMA_VERSION,
     createdAt: now,
     onboarded: false,
     avatar: {
@@ -53,7 +55,12 @@ export function defaultMain(now = Date.now()): MainState {
       askReflection: true,
       notifyAsked: false,
       lampOn: true,
-      envSound: true,
+      envSound: false,
+      calmVisuals: false,
+      textLarge: false,
+      highContrast: false,
+      timerView: 'countdown',
+      hints: [],
     },
     timer: {
       pomodoroMin: 25,
@@ -72,11 +79,12 @@ export function defaultMain(now = Date.now()): MainState {
       notify: true,
       dailyGoalMin: 120,
       weeklyGoalMin: 600,
+      justStartRoll: true,
     },
     audio: {
-      master: 0.7,
+      master: 0.5,
       muted: false,
-      layers: { rain: 0.55, music: 0.3, pages: 0.15 },
+      layers: { rain: 0.35, music: 0.2 },
       cues: true,
       customPresets: [],
     },
@@ -95,11 +103,29 @@ export function defaultMain(now = Date.now()): MainState {
     achievements: {},
     recallSeen: {},
     secrets: [],
+    visited: ['library'],
   };
 }
 
 export function defaultSlices(now = Date.now()): Slices {
   return { main: defaultMain(now), active: { session: null, summaryId: null }, history: { sessions: [] } };
+}
+
+/**
+ * Versioned, additive migrations. They only ever fill in or adjust fields in memory;
+ * the stored copy is rewritten on the next ordinary save, and unknown fields are kept.
+ */
+export function migrateMain(m: MainState, from: number): MainState {
+  let out = m;
+  if (from < 2) {
+    // v2: rooms no longer swap your sound mix unless you ask them to.
+    out = { ...out, prefs: { ...out.prefs, envSound: false }, visited: Array.from(new Set([...(out.visited ?? []), out.prefs.env])) };
+  }
+  for (const k of ['tasks', 'projects', 'thoughts', 'capsules', 'grants', 'purchases', 'savedLayouts', 'secrets', 'visited'] as const) {
+    if (!Array.isArray(out[k])) out = { ...out, [k]: [] };
+  }
+  if (!Array.isArray(out.prefs.hints)) out = { ...out, prefs: { ...out.prefs, hints: [] } };
+  return { ...out, version: SCHEMA_VERSION };
 }
 
 /** Merge a stored slice over defaults so newly added fields always exist. */
@@ -111,15 +137,17 @@ function hydrate<K extends SliceName>(name: K, raw: string | null, fallback: Sli
     if (name === 'main') {
       const d = fallback as MainState;
       const p = parsed as Partial<MainState>;
-      return {
+      const merged: MainState = {
         ...d,
         ...p,
         avatar: { ...d.avatar, ...(p.avatar ?? {}) },
         prefs: { ...d.prefs, ...(p.prefs ?? {}) },
         timer: { ...d.timer, ...(p.timer ?? {}) },
-        audio: { ...d.audio, ...(p.audio ?? {}) },
+        // A saved profile keeps its own sound levels; the quieter defaults are for new profiles only.
+        audio: p.audio ? { ...d.audio, ...p.audio } : d.audio,
         layout: { ...d.layout, ...(p.layout ?? {}) },
-      } as Slices[K];
+      };
+      return migrateMain(merged, typeof p.version === 'number' ? p.version : 1) as Slices[K];
     }
     if (name === 'history') {
       const sessions = Array.isArray((parsed as HistoryState).sessions) ? (parsed as HistoryState).sessions : [];

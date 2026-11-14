@@ -42,6 +42,9 @@ export interface WorldState {
   guests: GuestView[];
   calm: boolean;
   hotspots: boolean;
+  calmVisuals: boolean;
+  /** "Enough for today": lamp out, avatar leaning back, companion asleep. */
+  resting: boolean;
   selfEmote?: { text: string; at: number };
 }
 
@@ -192,7 +195,8 @@ export class World {
       this.applyQuality(next.quality);
     }
     if (rebuild || prev!.timeOfDay !== next.timeOfDay) this.room!.setTime(next.timeOfDay);
-    if (rebuild || prev!.lampOn !== next.lampOn) this.room!.setLamp(next.lampOn);
+    if (rebuild || prev!.lampOn !== next.lampOn || prev!.resting !== next.resting) this.room!.setLamp(next.lampOn && !next.resting);
+    if (rebuild || prev!.calmVisuals !== next.calmVisuals) this.room!.setCalm(next.calmVisuals);
     if (rebuild || prev!.info !== next.info) this.room!.setInfo(next.info);
     if (rebuild || prev!.growth !== next.growth) this.room!.setGrowth(next.growth);
     this.room!.setClock(next.progress);
@@ -204,7 +208,7 @@ export class World {
         this.avatarG.position.copy(ANCHORS.avatar);
       } else this.avatar.setConfig(next.avatar);
     }
-    this.avatar!.setPose(next.pose);
+    this.avatar!.setPose(next.resting ? 'rest' : next.pose);
     this.avatar!.setKind(next.kind);
 
     if (rebuild || prev!.companion !== next.companion || prev!.companionAcc !== next.companionAcc) {
@@ -220,7 +224,7 @@ export class World {
       }
     }
     // A companion dozes off once you have been focusing for a while. It never asks for anything.
-    this.companion?.setMood(next.pose === 'focus' && next.focusMinutes >= 12 ? 'asleep' : 'awake');
+    this.companion?.setMood(next.resting || (next.pose === 'focus' && next.focusMinutes >= 12) ? 'asleep' : 'awake');
 
     if (rebuild || JSON.stringify(prev!.slots) !== JSON.stringify(next.slots)) this.applyDecor(next.slots);
     if (rebuild || prev!.guests !== next.guests) this.applyGuests(next.guests);
@@ -357,7 +361,7 @@ export class World {
     const seen = new Set<string>();
     this.room.root.traverse((o) => {
       const a = o.userData.action as string | undefined;
-      if (!a || seen.has(a + o.uuid) || (o as THREE.InstancedMesh).isInstancedMesh) return;
+      if (!a || a.startsWith('secret:') || seen.has(a + o.uuid) || (o as THREE.InstancedMesh).isInstancedMesh) return;
       // one hotspot per action, on the first object found
       if (this.hotspots.some((h) => h.el.dataset.action === a)) return;
       seen.add(a + o.uuid);
@@ -402,6 +406,7 @@ export class World {
       if (this.companionClicks === 5) this.ev.onSecret?.('companion-pats');
       return;
     }
+    if (action.startsWith('secret:')) return void this.ev.onSecret?.(action.slice(7));
     this.ev.onPick?.(action);
   }
 

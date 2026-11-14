@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { AvatarConfig, WorkKind } from '../core/types';
 import { at, box, capsule, cone, cyl, dome, group, mat, ownMat, rot, scl, shade, sphere, torus } from './kit';
 
-export type Pose = 'idle' | 'focus' | 'break' | 'paused';
+export type Pose = 'idle' | 'focus' | 'break' | 'paused' | 'rest';
 
 const SEAT_Y = 0.56;
 
@@ -349,6 +349,17 @@ export class Avatar {
         rz = -0.3 - up * 0.25;
         break;
       }
+      case 'rest':
+        // Done for the day: leaning back, hands in the lap, looking at nothing in particular.
+        lean = -0.2;
+        headX = -0.14 + Math.sin(t * 0.25 + s) * 0.02 * k;
+        headZ = 0.1;
+        headY = -0.3;
+        lx = -0.5;
+        rx = -0.5;
+        lz = 0.1;
+        rz = -0.1;
+        break;
       case 'paused':
         headZ = 0.14;
         headY = 0.5;

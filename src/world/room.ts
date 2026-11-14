@@ -159,6 +159,8 @@ export class Room {
   private growthPoints: THREE.Points | null = null;
   private fireLight: THREE.PointLight | null = null;
   private particleScale = 1;
+  private particles: THREE.Object3D[] = [];
+  private wallStars!: THREE.MeshStandardMaterial;
   private win = { x0: -3.1, x1: 0.1, y0: 1.25, y1: 3.55 };
   private info: RoomInfo | null = null;
 
@@ -251,6 +253,11 @@ export class Room {
     this.onSky?.();
   }
 
+  /** Hide falling rain / snow entirely (the "still weather" comfort setting). */
+  setCalm(calm: boolean) {
+    for (const p of this.particles) p.visible = !calm;
+  }
+
   setLamp(on: boolean) {
     this.lampOn = on;
     this.applyLamp();
@@ -258,6 +265,8 @@ export class Room {
 
   private applyLamp() {
     this.lamp.intensity = this.lampOn ? 1.5 + 1.3 * this.warmScale : 0;
+    // A discovery, not a feature: with the lamp out, a sky someone painted on the wall shows itself.
+    if (this.wallStars) this.wallStars.emissiveIntensity = this.lampOn ? 0 : 2.2;
     this.lampShade.emissiveIntensity = this.lampOn ? 1.5 : 0.05;
   }
 
@@ -466,6 +475,20 @@ export class Room {
     interactive(cal, 'today', 'Calendar · today');
     r.add(cal);
 
+    // Painted-over stars on the back wall: the same colour as the wall until the lamp goes out.
+    this.wallStars = ownMat(p.wall, { emissive: '#cfe6ff', emissiveIntensity: 0 });
+    const flame: [number, number][] = [[0, 0.62], [0.13, 0.42], [0.2, 0.2], [0.14, 0], [0, -0.1], [-0.14, 0], [-0.2, 0.2], [-0.13, 0.42], [0, -0.28], [0, -0.46], [-0.16, -0.46], [0.16, -0.46], [-0.16, -0.72], [0.16, -0.72]];
+    for (const [sx, sy] of flame) {
+      const st = sphere(0.022, this.wallStars, 8, 6);
+      st.castShadow = false;
+      r.add(at(st, 1.75 + sx * 1.5, 3.42 + sy * 0.62, ROOM.z0 + 0.012));
+    }
+    for (let i = 0; i < 16; i++) {
+      const st = sphere(0.014, this.wallStars, 6, 5);
+      st.castShadow = false;
+      r.add(at(st, 0.5 + ((i * 0.618) % 1) * 4.2, 2.95 + ((i * 0.377) % 1) * 1.05, ROOM.z0 + 0.012));
+    }
+
     // Wardrobe (avatar)
     const wd = new THREE.Group();
     wd.add(at(box(1.0, 2.3, 0.6, wood), 0, 1.15, 0));
@@ -612,6 +635,16 @@ export class Room {
     this.own.push(this.growthMesh);
     r.add(this.growthMesh);
 
+    // One book that does not quite belong. Not a hotspot; found only by looking.
+    const odd = new THREE.Group();
+    odd.add(at(box(0.34, 0.5, 0.075, mat('#8a2f3a')), 0, 0.25, 0));
+    odd.add(at(box(0.345, 0.05, 0.08, mat('#e2b45f', { metalness: 0.6, roughness: 0.35 })), 0, 0.4, 0));
+    odd.add(at(box(0.345, 0.05, 0.08, mat('#e2b45f', { metalness: 0.6, roughness: 0.35 })), 0, 0.1, 0));
+    odd.position.set(ROOM.x0 + 0.36, 0.145 + 0.66, 0.66);
+    odd.rotation.x = -0.08;
+    interactive(odd, 'secret:book', 'A book that sticks out a little');
+    r.add(odd);
+
     // Rolling ladder
     const ladder = new THREE.Group();
     for (const dz of [-0.22, 0.22]) ladder.add(at(cyl(0.025, 0.025, 3.5, mat('#b08a55'), 6), 0, 1.72, dz));
@@ -698,6 +731,7 @@ export class Room {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#a9bde8', transparent: true, opacity: 0.42 }));
     lines.frustumCulled = false;
+    this.particles.push(lines);
     this.own.push(lines);
     this.root.add(lines);
     this.updaters.push((_t, dt, reduced) => {
@@ -746,8 +780,11 @@ export class Room {
       fp.add(f);
     }
     // mantel: framed photo + two candles
-    fp.add(at(box(0.04, 0.4, 0.5, mat('#caa45d')), 0.7, 2.66, -0.7));
-    fp.add(at(box(0.02, 0.3, 0.4, mat('#9db7c9')), 0.725, 2.66, -0.7));
+    const photo = new THREE.Group();
+    photo.add(at(box(0.04, 0.4, 0.5, mat('#caa45d')), 0.7, 2.66, -0.7));
+    photo.add(at(box(0.02, 0.3, 0.4, mat('#9db7c9')), 0.725, 2.66, -0.7));
+    interactive(photo, 'secret:photo', 'An old photograph');
+    fp.add(photo);
     fp.position.set(ROOM.x0, 0, -1.4);
     interactive(fp, 'history', 'Hearth · one log per session');
     r.add(fp);
@@ -827,6 +864,7 @@ export class Room {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: '#ffffff', size: 0.085, transparent: true, opacity: 0.9, depthWrite: false }));
     pts.frustumCulled = false;
+    this.particles.push(pts);
     this.own.push(pts);
     r.add(pts);
     this.updaters.push((t, dt, reduced) => {

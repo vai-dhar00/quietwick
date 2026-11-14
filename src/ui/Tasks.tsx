@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { setBookmark } from '../core/actions';
 import { PROJECT_COLORS, addProject, addSubtask, addTask, deleteTask, removeSubtask, reorderTask, resolveThought, restoreTask, setQuest, setTimer, toggleSubtask, toggleTask, updateProject, updateTask } from '../core/actions';
 import { dayFacts, questsFor } from '../core/economy';
 import { getController } from '../core/session';
@@ -81,6 +82,7 @@ function TaskRow({ t, s, actual, onStart }: { t: Task; s: Slices; actual: number
           </span>
         )}
         {t.repeat && <span className="tag">↻ {t.repeat}</span>}
+        {t.next && !t.done && <span className="tag moss" title="Your bookmark for next time">Next: {t.next.length > 34 ? t.next.slice(0, 33) + '…' : t.next}</span>}
         {t.questDay === today && !t.done && <span className="tag amber">On today’s board</span>}
       </div>
       {open && (
@@ -88,6 +90,10 @@ function TaskRow({ t, s, actual, onStart }: { t: Task; s: Slices; actual: number
           <label className="field compact">
             <span>Title</span>
             <input defaultValue={t.title} maxLength={120} onBlur={(e) => updateTask(t.id, { title: e.target.value })} />
+          </label>
+          <label className="field compact">
+            <span>Next time, begin with…</span>
+            <input defaultValue={t.next ?? ''} maxLength={160} placeholder="Where to pick this up" onBlur={(e) => setBookmark(t.id, e.target.value)} data-testid="task-next" />
           </label>
           <label className="field compact">
             <span>Notes</span>
@@ -237,7 +243,7 @@ export function TasksPanel({ s, onStart }: { s: Slices; onStart: (taskId: string
           { id: 'today', label: 'Today' },
           { id: 'tasks', label: 'Tasks', badge: s.main.tasks.filter((t) => !t.done).length },
           { id: 'subjects', label: 'Subjects' },
-          { id: 'parked', label: 'Parked', badge: openThoughts.length },
+          { id: 'parked', label: 'Parked thoughts', badge: openThoughts.length },
         ]}
         value={cur}
         onChange={ui.setTab}
@@ -432,7 +438,7 @@ export function TasksPanel({ s, onStart }: { s: Slices; onStart: (taskId: string
 
       {cur === 'parked' && (
         <>
-          <p className="hint">Thoughts you set aside during sessions (press P while focusing). Turn the useful ones into tasks and let the rest go.</p>
+          <p className="hint">Thoughts you set aside while focusing — use the “Park a thought” button on the timer, or press P. Each one can become a task with one click, or be let go.</p>
           {openThoughts.length === 0 ? (
             <Empty glyph="🅿" title="The lot is empty">
               When something unrelated pops up mid-session, park it here in two seconds instead of chasing it.

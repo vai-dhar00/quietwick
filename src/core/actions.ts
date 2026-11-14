@@ -325,7 +325,7 @@ export function goTo(env: EnvId): boolean {
     ok = true;
     // Each room brings its own soundscape unless you turned that off. Mute and master volume are never touched.
     const audio = m.prefs.envSound ? { ...m.audio, layers: { ...info.sounds } } : m.audio;
-    return { ...m, prefs: { ...m.prefs, env }, audio };
+    return { ...m, prefs: { ...m.prefs, env }, audio, visited: m.visited.includes(env) ? m.visited : [...m.visited, env] };
   });
   return ok;
 }
@@ -339,4 +339,114 @@ export function awardSecret(id: string, label: string, coins: number): boolean {
 
 export function rememberRoom(code: string, pass: string) {
   upd((m) => ({ ...m, lastRoom: { code, pass } }));
+}
+
+// ---------------------------------------------------------------- V2: bookmark, corner, comfort, notes
+
+/** Set, change or clear (empty text) the next-open bookmark for a task, or the general one. */
+export function setBookmark(taskId: string | undefined, text: string) {
+  const clean = sanitizeText(text, 160);
+  upd((m) => {
+    if (taskId && m.tasks.some((t) => t.id === taskId)) {
+      return { ...m, tasks: m.tasks.map((t) => (t.id === taskId ? { ...t, next: clean || undefined } : t)) };
+    }
+    return { ...m, bookmark: clean ? { text: clean, at: Date.now() } : undefined };
+  });
+}
+
+/** Keep the current room, view, light and sound mix as the favourite corner. Only ever called on request. */
+export function saveCorner(camera?: { pos: [number, number, number]; target: [number, number, number] }) {
+  upd((m) => ({
+    ...m,
+    corner: {
+      env: m.prefs.env,
+      camera: camera ?? m.prefs.camera[m.prefs.env],
+      timeOfDay: m.prefs.timeOfDay,
+      lampOn: m.prefs.lampOn,
+      layers: Object.fromEntries(Object.entries(m.audio.layers).filter(([, v]) => v > 0.001)),
+      savedAt: Date.now(),
+    },
+  }));
+}
+
+export function forgetCorner() {
+  upd((m) => ({ ...m, corner: undefined }));
+}
+
+/**
+ * Go back to the favourite corner: room, view, light and sound mix.
+ * It never starts a timer and never changes mute or master volume.
+ */
+export function restoreCorner(): boolean {
+  let ok = false;
+  upd((m) => {
+    const c = m.corner;
+    if (!c) return m;
+    ok = true;
+    const camera = c.camera ? { ...m.prefs.camera, [c.env]: c.camera } : m.prefs.camera;
+    return {
+      ...m,
+      prefs: { ...m.prefs, env: c.env, timeOfDay: c.timeOfDay, lampOn: c.lampOn, camera },
+      audio: { ...m.audio, layers: { ...c.layers } },
+      visited: m.visited.includes(c.env) ? m.visited : [...m.visited, c.env],
+    };
+  });
+  return ok;
+}
+
+export interface ComfortPreset {
+  id: string;
+  name: string;
+  changes: string[];
+  apply: () => void;
+}
+
+/** Transparent presets: each one only flips the settings it lists, and every one can be undone individually. */
+export const COMFORT_PRESETS: ComfortPreset[] = [
+  {
+    id: 'calm',
+    name: 'Calm & still',
+    changes: ['Reduce motion: on', 'Still weather (no rain or snow particles): on'],
+    apply: () => setPrefs({ reducedMotion: true, calmVisuals: true }),
+  },
+  {
+    id: 'one',
+    name: 'One thing at a time',
+    changes: ['Quiet view while focusing: on', 'Timer shows: time left'],
+    apply: () => setPrefs({ zen: true, timerView: 'countdown' }),
+  },
+  {
+    id: 'time',
+    name: 'Time awareness',
+    changes: ['Timer shows: time left', 'Gentle halfway chime: on', 'Quiet view while focusing: off'],
+    apply: () => {
+      setPrefs({ timerView: 'countdown', zen: false });
+      setTimer({ halfwayCue: true });
+    },
+  },
+];
+
+export function resetComfort() {
+  setPrefs({ reducedMotion: false, calmVisuals: false, textLarge: false, highContrast: false, timerView: 'countdown', zen: false });
+  setTimer({ halfwayCue: false });
+}
+
+/** Record a discovery for the field notes. No reward: finding it is the point. Returns true the first time. */
+export function noteDiscovery(id: string): boolean {
+  return addSecret(id);
+}
+
+/** Returns true the first time a one-off hint is requested, and remembers it. */
+export function takeHint(id: string): boolean {
+  let fresh = false;
+  upd((m) => {
+    if (m.prefs.hints.includes(id)) return m;
+    fresh = true;
+    return { ...m, prefs: { ...m.prefs, hints: [...m.prefs.hints, id] } };
+  });
+  return fresh;
+}
+
+export function setFavoriteMix() {
+  upd((m) => ({ ...m, audio: { ...m.audio, favorite: Object.fromEntries(Object.entries(m.audio.layers).filter(([, v]) => v > 0.001)) } }));
 }

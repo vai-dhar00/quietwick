@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { audio } from '../audio/engine';
-import { markRecallSeen, parkThought, setPrefs, setTimer, toggleTask } from '../core/actions';
+import { markRecallSeen, parkThought, setBookmark, setPrefs, setTimer, toggleTask } from '../core/actions';
 import { levelFromXp, wallet } from '../core/economy';
 import * as E from '../core/engine';
 import { getController } from '../core/session';
@@ -46,21 +46,33 @@ function modeMinutes(mode: Mode, s: Slices, custom: number): number | null {
   }
 }
 
+const MODE_NAME: Record<string, string> = Object.fromEntries(MODES.map((m) => [m.id, m.name]));
+
 export function FocusPanel({ s, presetTask }: { s: Slices; presetTask?: string }) {
   const ctl = getController();
   const sug = useMemo(() => suggestion(s.main, s.history, Date.now()), [s.main, s.history]);
-  const [mode, setMode] = useState<Mode>(validSessions(s.history).length === 0 ? 'juststart' : 'pomodoro');
-  const [minutes, setMinutes] = useState(String(mode === 'flexible' ? s.main.timer.flexibleMin : s.main.timer.customMin));
-  const [taskId, setTaskId] = useState(presetTask ?? sug.task?.id ?? '');
-  const [intention, setIntention] = useState('');
-  const [kind, setKind] = useState<WorkKind>('study');
-  const [showRecall, setShowRecall] = useState(false);
   const open = s.main.tasks.filter((t) => !t.done).sort((a, b) => a.order - b.order);
+  const last = s.main.lastSetup;
+  const lastTask = last?.taskId ? open.find((t) => t.id === last.taskId) : undefined;
+  const [mode, setMode] = useState<Mode>(last?.mode ?? 'pomodoro');
+  const [minutes, setMinutes] = useState(String(last?.minutes ?? s.main.timer.customMin));
+  const [taskId, setTaskId] = useState(presetTask ?? lastTask?.id ?? sug.task?.id ?? '');
+  const [intention, setIntention] = useState('');
+  const [kind, setKind] = useState<WorkKind>(last?.kind ?? 'study');
+  const [showRecall, setShowRecall] = useState(false);
   const task = open.find((t) => t.id === taskId);
   const needsMinutes = mode === 'custom' || mode === 'flexible';
   const valid = !needsMinutes || E.validMinutes(minutes) !== null;
   const eff = modeMinutes(mode, s, E.validMinutes(minutes) ?? 0);
   const perm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+  const roll = s.main.timer.justStartRoll;
+
+  // The one-click default: the setup used last time, or a plain Pomodoro for a first visit.
+  const baseMode: Mode = last?.mode ?? 'pomodoro';
+  const baseCustom = baseMode === 'custom' || baseMode === 'flexible' ? last?.minutes : undefined;
+  const baseMin = modeMinutes(baseMode, s, baseCustom ?? s.main.timer.customMin);
+  const continuing = !!task && !!lastTask && task.id === lastTask.id;
+  const bookmark = task ? task.next : s.main.bookmark?.text;
 
   // Recall: one earlier "what I learned" note, preferring the same subject, not shown in the last day.
   const recall = useMemo(() => {
@@ -71,78 +83,57 @@ export function FocusPanel({ s, presetTask }: { s: Slices; presetTask?: string }
     return pick ?? null;
   }, [s.history, s.main.recallSeen, task?.projectId]);
 
-  const begin = (m: Mode = mode, mins?: number) => {
+  const begin = (m: Mode, mins?: number, extra: { roll?: boolean } = {}) => {
     audio.unlock();
-    const started = ctl.start({
-      mode: m,
-      minutes: mins ?? (needsMinutes ? E.validMinutes(minutes) ?? undefined : undefined),
-      taskId: task?.id,
-      projectId: task?.projectId,
-      intention: intention || undefined,
-      kind,
-      cycle: ctl.cycleToday() + 1,
-    });
+    const started = ctl.start({ mode: m, minutes: mins, taskId: task?.id, projectId: task?.projectId, intention: intention || undefined, kind, cycle: ctl.cycleToday() + 1, ...extra });
     if (!started) ui.toast('A session is already running in another tab.', { tone: 'warn' });
     else ui.close();
   };
 
   return (
-    <Sheet
-      title="Start a focus session"
-      kicker="The clock"
-      onClose={ui.close}
-      footer={
-        <button className="btn primary big" disabled={!valid} onClick={() => begin()} data-testid="start-session">
-          <Icon name="play" fill /> {mode === 'stopwatch' ? 'Start counting' : `Start ${eff} min`}
-        </button>
-      }
-    >
-      <div className="suggest">
-        <span aria-hidden="true">💡</span>
-        <div>
-          <strong>
-            Suggested: {sug.minutes} min{sug.task ? ` on “${sug.task.title}”` : ''}
-          </strong>
-          <span className="hint">{sug.why} A simple rule of thumb, not a prediction.</span>
-        </div>
-        <button
-          className="btn small"
-          onClick={() => {
-            setMode('flexible');
-            setMinutes(String(sug.minutes));
-            if (sug.task) setTaskId(sug.task.id);
-          }}
-        >
-          Use
-        </button>
-      </div>
-
-      <div className="mode-grid" role="radiogroup" aria-label="Timer mode">
-        {MODES.map((m) => (
-          <button key={m.id} role="radio" aria-checked={mode === m.id} className={`mode${mode === m.id ? ' on' : ''}`} onClick={() => setMode(m.id)} data-testid={`mode-${m.id}`}>
-            <span className="mode-glyph" aria-hidden="true">
-              {m.glyph}
-            </span>
-            <strong>{m.name}</strong>
-            <span className="hint">{m.blurb}</span>
-          </button>
-        ))}
-      </div>
-
-      {needsMinutes && (
-        <label className="field">
-          <span>Minutes</span>
-          <div className="row">
-            <input data-testid="minutes" type="number" inputMode="numeric" min={1} max={180} value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-invalid={!valid} />
-            {[15, 30, 45, 60, 90].map((n) => (
-              <button key={n} className={`chip${minutes === String(n) ? ' on' : ''}`} onClick={() => setMinutes(String(n))}>
-                {n}
-              </button>
-            ))}
+    <Sheet title={last ? 'Welcome back to your desk' : 'Start studying'} kicker="The clock" onClose={ui.close}>
+      <section className="begin">
+        {bookmark && (
+          <div className="bookmark" data-testid="bookmark-line">
+            <span className="kicker">Next</span>
+            <span>{bookmark}</span>
+            <button className="icon-btn small ghost" aria-label="Clear this bookmark" title="Clear" onClick={() => setBookmark(task?.id, '')}>
+              <Icon name="x" size={13} />
+            </button>
           </div>
-          {!valid && <span className="error">Enter a whole number between 1 and 180.</span>}
-        </label>
-      )}
+        )}
+        <button className="btn primary big" onClick={() => begin(baseMode, baseCustom)} data-testid="resume-start" data-autofocus>
+          <Icon name="play" fill />
+          <span className="clip">
+            {task ? `${continuing ? 'Continue' : 'Start'} “${task.title}”` : 'Start studying'}
+            {baseMin ? ` · ${baseMin} min` : ' · stopwatch'}
+          </span>
+        </button>
+        <span className="hint">
+          {last
+            ? `A new ${MODE_NAME[baseMode] ?? 'focus'} session with the same setup as last time. Nothing starts until you press it.`
+            : `A ${baseMin}-minute Pomodoro. Every other timer is under “More options”.`}
+        </span>
+
+        <div className="just">
+          <button className="btn big" onClick={() => begin('juststart', undefined, { roll })} data-testid="just-start">
+            🌱 Just start — 5 minutes
+          </button>
+          <div className="row wrap" role="radiogroup" aria-label="After five minutes">
+            <button role="radio" aria-checked={roll} className={`chip${roll ? ' on' : ''}`} onClick={() => setTimer({ justStartRoll: true })} data-testid="just-roll">
+              Keep going after five
+            </button>
+            <button role="radio" aria-checked={!roll} className={`chip${!roll ? ' on' : ''}`} onClick={() => setTimer({ justStartRoll: false })} data-testid="just-stop">
+              Stop at five
+            </button>
+          </div>
+          <span className="hint">
+            {roll
+              ? 'At five minutes a soft chime plays and the clock simply keeps counting until you stop it. Stopping at five is a complete session — you keep everything you earned.'
+              : 'The session ends at five minutes with its reward. You can always start another.'}
+          </span>
+        </div>
+      </section>
 
       <label className="field">
         <span>Working on</span>
@@ -162,17 +153,6 @@ export function FocusPanel({ s, presetTask }: { s: Slices; presetTask?: string }
         </span>
         <input data-testid="intention" value={intention} maxLength={140} placeholder="e.g. Finish five calculus problems" onChange={(e) => setIntention(e.target.value)} />
       </label>
-
-      <div className="field">
-        <span>Kind of work</span>
-        <div className="row">
-          {KINDS.map((k) => (
-            <button key={k.id} className={`chip${kind === k.id ? ' on' : ''}`} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
-              <span aria-hidden="true">{k.glyph}</span> {k.name}
-            </button>
-          ))}
-        </div>
-      </div>
 
       {recall && (
         <div className="recall">
@@ -201,8 +181,70 @@ export function FocusPanel({ s, presetTask }: { s: Slices; presetTask?: string }
         </div>
       )}
 
-      <details className="more">
-        <summary>Timer options</summary>
+      <details className="more" data-testid="more-options">
+        <summary>More options — every timer mode and setting</summary>
+        <div className="mode-grid" role="radiogroup" aria-label="Timer mode">
+          {MODES.filter((m) => m.id !== 'juststart').map((m) => (
+            <button key={m.id} role="radio" aria-checked={mode === m.id} className={`mode${mode === m.id ? ' on' : ''}`} onClick={() => setMode(m.id)} data-testid={`mode-${m.id}`}>
+              <span className="mode-glyph" aria-hidden="true">
+                {m.glyph}
+              </span>
+              <strong>{m.name}</strong>
+              <span className="hint">{m.blurb}</span>
+            </button>
+          ))}
+        </div>
+
+        {needsMinutes && (
+          <label className="field">
+            <span>Minutes</span>
+            <div className="row">
+              <input data-testid="minutes" type="number" inputMode="numeric" min={1} max={180} value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-invalid={!valid} />
+              {[15, 30, 45, 60, 90].map((n) => (
+                <button key={n} className={`chip${minutes === String(n) ? ' on' : ''}`} onClick={() => setMinutes(String(n))}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            {!valid && <span className="error">Enter a whole number between 1 and 180.</span>}
+          </label>
+        )}
+
+        <div className="field">
+          <span>Kind of work</span>
+          <div className="row wrap">
+            {KINDS.map((k) => (
+              <button key={k.id} className={`chip${kind === k.id ? ' on' : ''}`} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
+                <span aria-hidden="true">{k.glyph}</span> {k.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button className="btn primary big" disabled={!valid} onClick={() => begin(mode, needsMinutes ? E.validMinutes(minutes) ?? undefined : undefined)} data-testid="start-session">
+          <Icon name="play" fill /> {mode === 'stopwatch' ? 'Start the stopwatch' : `Start ${MODE_NAME[mode]} · ${eff} min`}
+        </button>
+
+        <div className="suggest">
+          <span aria-hidden="true">💡</span>
+          <div>
+            <strong>
+              Suggested: {sug.minutes} min{sug.task ? ` on “${sug.task.title}”` : ''}
+            </strong>
+            <span className="hint">{sug.why} A simple rule of thumb, not a prediction.</span>
+          </div>
+          <button
+            className="btn small"
+            onClick={() => {
+              setMode('flexible');
+              setMinutes(String(sug.minutes));
+              if (sug.task) setTaskId(sug.task.id);
+            }}
+          >
+            Use
+          </button>
+        </div>
+
         <div className="grid2">
           {(
             [
@@ -229,8 +271,8 @@ export function FocusPanel({ s, presetTask }: { s: Slices; presetTask?: string }
         <div className="notice">
           <strong>Completion notifications</strong>
           {perm === 'granted' && <span className="hint">On. You will get a browser notification if a session ends while this tab is in the background.</span>}
-          {perm === 'denied' && <span className="hint">Blocked in your browser settings for this site. The tab title and chime still tell you.</span>}
-          {perm === 'unsupported' && <span className="hint">This browser has no notification support. The tab title and chime still tell you.</span>}
+          {perm === 'denied' && <span className="hint">Blocked in your browser settings for this site. The tab title and the summary card still tell you.</span>}
+          {perm === 'unsupported' && <span className="hint">This browser has no notification support. The tab title and the summary card still tell you.</span>}
           {perm === 'default' && (
             <>
               <span className="hint">Off. Quietwick only asks when you press this button.</span>
@@ -239,7 +281,7 @@ export function FocusPanel({ s, presetTask }: { s: Slices; presetTask?: string }
                 onClick={async () => {
                   const r = await Notification.requestPermission();
                   setPrefs({ notifyAsked: true });
-                  ui.toast(r === 'granted' ? 'Notifications are on.' : 'No problem — the tab title and chime will still tell you.', { tone: r === 'granted' ? 'good' : 'info' });
+                  ui.toast(r === 'granted' ? 'Notifications are on.' : 'No problem — the tab title will still tell you.', { tone: r === 'granted' ? 'good' : 'info' });
                 }}
               >
                 Allow notifications
@@ -266,7 +308,10 @@ export function FocusHud({ s, session, now }: { s: Slices; session: ActiveSessio
   const elapsed = E.elapsedMs(session, now);
   const open = session.plannedMs === 0;
   const rolling = session.mode === 'juststart' && session.plannedMs > 5 * MIN;
-  const showMs = open || rolling ? elapsed : E.remainingMs(session, now);
+  const view = s.main.prefs.timerView;
+  const countUp = open || rolling || (view === 'elapsed' && session.phase === 'focus');
+  const showMs = countUp ? elapsed : E.remainingMs(session, now);
+  const hideTime = view === 'hidden' && session.phase === 'focus';
   const isBreak = session.phase === 'break';
   const paused = session.status === 'paused';
   const idea = BREAK_IDEAS[(session.startedAt >> 4) % BREAK_IDEAS.length];
@@ -305,12 +350,12 @@ export function FocusHud({ s, session, now }: { s: Slices; session: ActiveSessio
         </form>
       )}
       <div className="hud-main">
-        <div className="hud-time" role="timer" aria-live="off" data-testid="hud-time">
-          {fmtClock(showMs)}
+        <div className={`hud-time${hideTime ? ' veiled' : ''}`} role="timer" aria-live="off" data-testid="hud-time" aria-label={hideTime ? 'Timer hidden by your settings' : undefined}>
+          {hideTime ? '· · ·' : fmtClock(showMs)}
         </div>
         <div className="hud-meta">
           <div className="hud-phase">
-            {isBreak ? 'Break' : paused ? 'Paused' : rolling ? 'Rolling — stop whenever you like' : open ? 'Stopwatch' : 'Focusing'}
+            {isBreak ? 'Break' : paused ? 'Paused' : rolling ? 'Rolling — stop whenever you like' : open ? 'Stopwatch' : session.mode === 'juststart' ? (session.roll === false ? 'Just five minutes' : 'Five minutes, then it keeps going') : countUp ? 'Focusing · time so far' : 'Focusing'}
             {!isBreak && session.mode === 'pomodoro' && <span> · round {session.cycle}</span>}
           </div>
           <div className="hud-task" title={task?.title ?? session.intention ?? ''}>
@@ -320,6 +365,9 @@ export function FocusHud({ s, session, now }: { s: Slices; session: ActiveSessio
         <div className="hud-actions">
           {isBreak ? (
             <>
+              <button className="icon-btn" onClick={() => ui.toggle('audio')} aria-label="Sound" title="Sound (S)">
+                <Icon name={s.main.audio.muted ? 'mute' : 'music'} />
+              </button>
               <button className="btn small" onClick={() => ctl.extend(5)}>
                 +5
               </button>
@@ -337,8 +385,11 @@ export function FocusHud({ s, session, now }: { s: Slices; session: ActiveSessio
                   +5
                 </button>
               )}
-              <button className={`icon-btn${park ? ' on' : ''}`} onClick={() => ui.park(!park)} aria-label="Park a thought" title="Park a thought (P)" data-testid="park">
-                <Icon name="park" />
+              <button className={`btn small park-btn${park ? ' on' : ''}`} onClick={() => ui.park(!park)} title="Set a stray thought aside for later (P)" data-testid="park">
+                <Icon name="park" size={15} /> <span>Park a thought</span>
+              </button>
+              <button className="icon-btn" onClick={() => ui.toggle('audio')} aria-label="Sound" title="Sound (S) · mute (M)" data-testid="hud-sound">
+                <Icon name={s.main.audio.muted ? 'mute' : 'music'} />
               </button>
               <button className={`icon-btn${s.main.prefs.zen ? ' on' : ''}`} onClick={() => setPrefs({ zen: !s.main.prefs.zen })} aria-label="Quiet view" aria-pressed={s.main.prefs.zen} title="Quiet view (Z)">
                 <Icon name="zen" />
@@ -416,6 +467,8 @@ export function SummaryCard({ s, record }: { s: Slices; record: SessionRecord })
   const task = s.main.tasks.find((t) => t.id === record.taskId);
   const [learned, setLearned] = useState<string[]>(record.learned ?? ['']);
   const [open, setOpen] = useState(false);
+  const [next, setNext] = useState(task?.next ?? (!task ? s.main.bookmark?.text ?? '' : ''));
+  const parked = s.main.thoughts.filter((t) => t.sessionId === record.id).length;
   const grants = s.main.grants.filter((g) => Math.abs(g.at - record.endedAt) < 120_000 || g.at >= record.endedAt);
   const recent = grants.filter((g) => g.at >= record.endedAt - 2000).slice(-4);
   const breakMin = Math.round(E.plannedFor(record.mode, s.main.timer).breakMs / MIN);
@@ -514,6 +567,25 @@ export function SummaryCard({ s, record }: { s: Slices; record: SessionRecord })
         </div>
       )}
 
+      <label className="field bookmark-field">
+        <span>
+          Next time, begin with… <em>(optional)</em>
+        </span>
+        <input data-testid="bookmark-input" value={next} maxLength={160} placeholder="e.g. Open page 47 and finish question 3" onChange={(e) => setNext(e.target.value)} onBlur={() => setBookmark(task?.id, next)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+      </label>
+      {parked > 0 && (
+        <button
+          className="btn small ghost"
+          data-testid="review-parked"
+          onClick={() => {
+            close();
+            ui.open('tasks', 'parked');
+          }}
+        >
+          🅿 You parked {parked} thought{parked === 1 ? '' : 's'} — look at {parked === 1 ? 'it' : 'them'} now
+        </button>
+      )}
+
       <div className="summary-actions">
         <button
           className="btn primary"
@@ -535,6 +607,16 @@ export function SummaryCard({ s, record }: { s: Slices; record: SessionRecord })
           Another session
         </button>
       </div>
+      <button
+        className="btn ghost"
+        data-testid="enough"
+        onClick={() => {
+          close();
+          ui.rest(true);
+        }}
+      >
+        🌙 That’s enough for today
+      </button>
     </div>
   );
 }

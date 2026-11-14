@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { buy, deleteLayout, goTo, loadLayout, placeDecor, saveLayout, setAvatar, setCompanion, setTheme } from '../core/actions';
+import { buy, deleteLayout, forgetCorner, goTo, loadLayout, placeDecor, saveCorner, saveLayout, setAvatar, setCompanion, setTheme } from '../core/actions';
+import { ENV_BY_ID } from '../core/catalog';
+import { LAYERS } from '../audio/engine';
 import { ENVS, HAIR_COLORS, ITEMS, ITEM_BY_ID, OUTFIT_COLORS, SKIN_TONES, SLOT_LABEL, type Item, type ItemCategory, type SlotId } from '../core/catalog';
 import { levelFromXp, ownedItems, wallet, xpForLevel } from '../core/economy';
 import type { Slices } from '../core/store';
@@ -65,7 +67,7 @@ function Swatches({ colors, value, onPick, label }: { colors: string[]; value: s
   );
 }
 
-export function SanctuaryPanel({ s }: { s: Slices }) {
+export function SanctuaryPanel({ s, getCamera, onReturn }: { s: Slices; getCamera: () => { pos: [number, number, number]; target: [number, number, number] } | undefined; onReturn: () => void }) {
   const { tab } = useUi();
   const cur = tab || 'shop';
   const w = useMemo(() => wallet(s.main, s.history), [s.main, s.history]);
@@ -88,7 +90,7 @@ export function SanctuaryPanel({ s }: { s: Slices }) {
   );
 
   return (
-    <Sheet title="Sanctuary" kicker={`${w.coins} coins · level ${level}`} onClose={ui.close}>
+    <Sheet title="My room" kicker={`Sanctuary · ${w.coins} coins · level ${level}`} onClose={ui.close}>
       <Tabs
         tabs={[
           { id: 'shop', label: 'Shop' },
@@ -231,6 +233,38 @@ export function SanctuaryPanel({ s }: { s: Slices }) {
 
       {cur === 'places' && (
         <>
+          <section className="card glow" data-testid="corner-card">
+            <div className="kicker">Your favourite corner</div>
+            {s.main.corner ? (
+              <>
+                <strong>{ENV_BY_ID[s.main.corner.env].name}</strong>
+                <span className="hint">
+                  Light: {s.main.corner.timeOfDay === 'auto' ? 'follows your clock' : s.main.corner.timeOfDay} · lamp {s.main.corner.lampOn ? 'on' : 'off'} · sound:{' '}
+                  {Object.keys(s.main.corner.layers).length ? Object.keys(s.main.corner.layers).map((k) => LAYERS.find((l) => l.id === k)?.name ?? k).join(', ') : 'silence'}
+                  {s.main.corner.camera ? ' · your camera view' : ''}
+                </span>
+                <div className="row wrap">
+                  <button className="btn small primary" onClick={onReturn} data-testid="corner-return">
+                    Return to it
+                  </button>
+                  <button className="btn small" onClick={() => { saveCorner(getCamera()); ui.toast('Corner updated to how things are now.', { tone: 'good' }); }}>
+                    Update to how things are now
+                  </button>
+                  <button className="btn small ghost" onClick={() => forgetCorner()}>
+                    Forget
+                  </button>
+                </div>
+                <span className="hint">Returning restores the room, view, light and sound mix. It never starts a timer and never changes mute or volume.</span>
+              </>
+            ) : (
+              <>
+                <span className="hint">Found a room, an angle, a light and a sound you like? Keep them together, and come back to exactly this with one click.</span>
+                <button className="btn small primary" onClick={() => { saveCorner(getCamera()); ui.toast('Saved. This is your corner now.', { tone: 'good', glyph: '🪑' }); }} data-testid="corner-save">
+                  Keep this as my corner
+                </button>
+              </>
+            )}
+          </section>
           <p className="hint">Rooms open as you level up. Each one keeps its own camera view and grows in its own way.</p>
           <ul className="places">
             {ENVS.map((e) => {

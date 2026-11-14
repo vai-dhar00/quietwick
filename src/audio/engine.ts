@@ -13,7 +13,8 @@ export interface LayerDef {
 }
 
 export const LAYERS: LayerDef[] = [
-  { id: 'rain', name: 'Rain', hint: 'Steady rain on glass', glyph: '🌧' },
+  { id: 'rain', name: 'Rainfall', hint: 'Steady, full rain', glyph: '🌧' },
+  { id: 'patter', name: 'Gentle window patter', hint: 'Separate soft drops on glass and leaves', glyph: '💧' },
   { id: 'thunder', name: 'Thunder', hint: 'Distant, occasional', glyph: '⛈' },
   { id: 'fire', name: 'Fireplace', hint: 'Low roar and crackle', glyph: '🔥' },
   { id: 'wind', name: 'Wind', hint: 'Slow gusts', glyph: '🍃' },
@@ -29,6 +30,7 @@ export const LAYERS: LayerDef[] = [
 ];
 
 export const PRESETS: { name: string; layers: Record<string, number> }[] = [
+  { name: 'Gentle Rain', layers: { patter: 0.45 } },
   { name: 'Deep Focus', layers: { brown: 0.45, rain: 0.25 } },
   { name: 'Rainy Evening', layers: { rain: 0.6, thunder: 0.3, music: 0.3 } },
   { name: 'Cozy Library', layers: { rain: 0.35, pages: 0.4, fire: 0.25, music: 0.2 } },
@@ -48,6 +50,7 @@ interface Running {
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
   private running = new Map<string, Running>();
   private prefs: AudioPrefs | null = null;
   private buffers: Record<string, AudioBuffer> = {};
@@ -81,9 +84,20 @@ class AudioEngine {
       this.master = this.ctx.createGain();
       this.master.gain.value = 0;
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -16;
+      comp.threshold.value = -18;
       comp.ratio.value = 3;
-      this.master.connect(comp).connect(this.ctx.destination);
+      comp.attack.value = 0.02;
+      // A fast limiter after the gentle compressor, so stacked layers or a loud event can never spike.
+      const limit = this.ctx.createDynamicsCompressor();
+      limit.threshold.value = -6;
+      limit.knee.value = 0;
+      limit.ratio.value = 20;
+      limit.attack.value = 0.002;
+      limit.release.value = 0.12;
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 2048;
+      this.master.connect(comp).connect(limit).connect(this.analyser);
+      this.analyser.connect(this.ctx.destination);
       this.makeBuffers();
       this.unlocked = true;
       if (this.prefs) this.sync(this.prefs);
@@ -140,25 +154,28 @@ class AudioEngine {
     const ctx = this.ctx;
     const on = !prefs.muted && prefs.master > 0;
     const anyLayer = Object.values(prefs.layers).some((v) => v > 0.001);
-    this.master.gain.setTargetAtTime(on ? prefs.master : 0, ctx.currentTime, 0.08);
+    // Headroom: every extra active layer lowers the overall level a little, so mixing is not just "louder".
+    const active = Object.values(prefs.layers).filter((v) => v > 0.001).length;
+    const headroom = 1 / (1 + 0.18 * Math.max(0, active - 1));
+    this.master.gain.setTargetAtTime(on ? prefs.master * headroom : 0, ctx.currentTime, 0.12);
     for (const def of LAYERS) {
       const v = on ? prefs.layers[def.id] ?? 0 : 0;
       const run = this.running.get(def.id);
       if (v > 0.001) {
         if (!run) this.start(def.id, v);
-        else run.gain.gain.setTargetAtTime(v, ctx.currentTime, 0.15);
+        else run.gain.gain.setTargetAtTime(v, ctx.currentTime, 0.25);
       } else if (run) {
-        run.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+        run.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
         this.running.delete(def.id);
         setTimeout(() => {
           run.stop();
           run.gain.disconnect();
-        }, 700);
+        }, 1600);
       }
     }
     // Do not burn CPU when nothing is audible.
     if (on && anyLayer) void ctx.resume();
-    else setTimeout(() => !this.audible && this.running.size === 0 && ctx.state === 'running' && void ctx.suspend(), 900);
+    else setTimeout(() => !this.audible && this.running.size === 0 && ctx.state === 'running' && void ctx.suspend(), 2400);
     this.listeners.forEach((l) => l());
   }
 
@@ -208,9 +225,31 @@ class AudioEngine {
     };
   }
 
-  private burst(dest: AudioNode, o: { kind?: 'white' | 'pink' | 'brown'; type?: BiquadFilterType; freq: number; q?: number; dur: number; peak: number; attack?: number; sweepTo?: number }) {
+  /**
+   * Schedule a stream of events on the audio clock, a couple of seconds ahead.
+   * `gen` places one event at time `t` and returns the gap to the next. Because the
+   * events are queued in advance, a busy page or a throttled background tab cannot
+   * thin them out or bunch them up.
+   */
+  private ahead(gen: (t: number) => number): Stop {
     const ctx = this.ctx!;
-    const t = ctx.currentTime;
+    let next = ctx.currentTime + 0.15;
+    const run = () => {
+      if (ctx.state !== 'running') {
+        next = Math.max(next, ctx.currentTime + 0.15);
+        return;
+      }
+      if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
+      while (next < ctx.currentTime + 2.6) next += Math.max(0.01, gen(next));
+    };
+    run();
+    const iv = setInterval(run, 500);
+    return () => clearInterval(iv);
+  }
+
+  private burst(dest: AudioNode, o: { kind?: 'white' | 'pink' | 'brown'; type?: BiquadFilterType; freq: number; q?: number; dur: number; peak: number; attack?: number; sweepTo?: number; at?: number }) {
+    const ctx = this.ctx!;
+    const t = Math.max(ctx.currentTime, o.at ?? 0);
     const s = ctx.createBufferSource();
     s.buffer = this.buffers[o.kind ?? 'white'];
     const f = this.filter(o.type ?? 'bandpass', o.freq, o.q ?? 1);
@@ -243,7 +282,7 @@ class AudioEngine {
     const ctx = this.ctx!;
     const out = ctx.createGain();
     out.gain.value = 0;
-    out.gain.setTargetAtTime(vol, ctx.currentTime, 0.4);
+    out.gain.setTargetAtTime(vol, ctx.currentTime, 0.6);
     out.connect(this.master!);
     const nodes: (AudioScheduledSourceNode | null)[] = [];
     const stops: Stop[] = [];
@@ -266,7 +305,51 @@ class AudioEngine {
         g2.gain.value = 0.2;
         src('white').connect(this.filter('bandpass', 2600, 0.6)).connect(g2).connect(out);
         osc(this.lfo(0.13, 0.08, g.gain));
-        stops.push(this.every(0.05, 0.3, () => this.burst(out, { freq: 3000 + Math.random() * 3000, q: 6, dur: 0.03, peak: 0.05 })));
+        stops.push(
+          this.ahead((t) => {
+            this.burst(out, { freq: 3000 + Math.random() * 3000, q: 6, dur: 0.03, peak: 0.05, at: t });
+            return 0.05 + Math.random() * 0.25;
+          }),
+        );
+        break;
+      }
+      case 'patter': {
+        // A different texture from Rainfall, not a quieter copy of it: almost no continuous hiss,
+        // just separate small drops — glassy ticks and the odd rounder drip — with space between them.
+        const bed = ctx.createGain();
+        bed.gain.value = 0.03;
+        src('pink').connect(this.filter('bandpass', 900, 0.5)).connect(bed).connect(out);
+        const pans = [-0.7, -0.25, 0.2, 0.65].map((v) => {
+          const pn = ctx.createStereoPanner();
+          pn.pan.value = v;
+          pn.connect(out);
+          return pn;
+        });
+        const drop = (t: number, scale = 1) => {
+          const dest = pans[Math.floor(Math.random() * pans.length)];
+          if (Math.random() < 0.72) {
+            // a glassy tick: a very short, narrow band of noise
+            this.burst(dest, { type: 'bandpass', freq: 1800 + Math.random() * 2400, q: 8 + Math.random() * 6, dur: 0.018 + Math.random() * 0.022, peak: (0.05 + Math.random() * 0.1) * scale, attack: 0.002, at: t });
+          } else {
+            // a rounder drip, falling slightly in pitch
+            const f = 900 + Math.random() * 800;
+            this.tone(dest, f, 0.06 + Math.random() * 0.05, (0.025 + Math.random() * 0.035) * scale, 'sine', Math.max(0, t - ctx.currentTime), f * 0.72);
+          }
+        };
+        let flurryAt = ctx.currentTime + 6 + Math.random() * 8;
+        stops.push(
+          this.ahead((t) => {
+            drop(t);
+            if (t > flurryAt) {
+              // now and then a few drops arrive close together, as when a gust shakes a branch
+              const n = 3 + Math.floor(Math.random() * 3);
+              for (let i = 1; i <= n; i++) drop(t + i * (0.06 + Math.random() * 0.07), 0.8);
+              flurryAt = t + 6 + Math.random() * 8;
+            }
+            return 0.07 + Math.random() * 0.35;
+          }),
+        );
+        stops.push(() => pans.forEach((pn) => pn.disconnect()));
         break;
       }
       case 'thunder':
@@ -472,6 +555,52 @@ class AudioEngine {
     return () => clearInterval(iv);
   }
 
+  /**
+   * Measure what is actually coming out, for tests and the mixer's level check.
+   * `burstiness` is the variation between short frames: steady hiss is low, separate drops are high.
+   */
+  measure(ms = 3000): Promise<{ rms: number; peak: number; burstiness: number; centroid: number; frames: number }> {
+    return new Promise((resolve) => {
+      const an = this.analyser;
+      const ctx = this.ctx;
+      // A suspended context outputs nothing; its analyser would only show a stale buffer.
+      if (!an || !ctx || ctx.state !== 'running') return resolve({ rms: 0, peak: 0, burstiness: 0, centroid: 0, frames: 0 });
+      const time = new Float32Array(an.fftSize);
+      const freq = new Uint8Array(an.frequencyBinCount);
+      const frames: number[] = [];
+      let peak = 0;
+      let cNum = 0;
+      let cDen = 0;
+      const iv = setInterval(() => {
+        if (ctx.state !== 'running') return;
+        an.getFloatTimeDomainData(time);
+        let sq = 0;
+        for (let i = 0; i < time.length; i++) {
+          sq += time[i] * time[i];
+          peak = Math.max(peak, Math.abs(time[i]));
+        }
+        frames.push(Math.sqrt(sq / time.length));
+        an.getByteFrequencyData(freq);
+        for (let i = 1; i < freq.length; i++) {
+          cNum += freq[i] * i;
+          cDen += freq[i];
+        }
+      }, 25);
+      setTimeout(() => {
+        clearInterval(iv);
+        const mean = frames.reduce((a, b) => a + b, 0) / Math.max(1, frames.length);
+        const sd = Math.sqrt(frames.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, frames.length));
+        resolve({
+          rms: Math.sqrt(frames.reduce((a, b) => a + b * b, 0) / Math.max(1, frames.length)),
+          peak,
+          burstiness: mean > 1e-6 ? sd / mean : 0,
+          centroid: cDen ? (cNum / cDen) * (ctx.sampleRate / an.fftSize) : 0,
+          frames: frames.length,
+        });
+      }, ms);
+    });
+  }
+
   /** Short notification sounds. Silent when muted or when cues are switched off. */
   cue(name: 'complete' | 'break' | 'half' | 'soft' | 'coin') {
     const p = this.prefs;
@@ -494,3 +623,4 @@ class AudioEngine {
 }
 
 export const audio = new AudioEngine();
+if (typeof window !== 'undefined') (window as unknown as { __qwAudio?: AudioEngine }).__qwAudio = audio;

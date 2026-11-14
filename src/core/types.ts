@@ -46,6 +46,8 @@ export interface ActiveSession {
   /** For break phases: the focus record this break follows. */
   afterSessionId?: string;
   extendedMs?: number;
+  /** Just Start only: false means stop at five minutes instead of rolling on. */
+  roll?: boolean;
 }
 
 export type Outcome = 'done' | 'partial' | 'blocked';
@@ -97,6 +99,8 @@ export interface Task {
   repeat?: 'daily' | 'weekly';
   /** Day key this task was pinned to the quest board. */
   questDay?: string;
+  /** Next-open bookmark: where to pick this task up next time. */
+  next?: string;
 }
 
 export interface Project {
@@ -143,6 +147,7 @@ export interface AudioPrefs {
   master: number;
   muted: boolean;
   layers: Record<string, number>;
+  favorite?: Record<string, number>;
   cues: boolean;
   customPresets: { name: string; layers: Record<string, number> }[];
 }
@@ -164,6 +169,7 @@ export interface TimerPrefs {
   notify: boolean;
   dailyGoalMin: number;
   weeklyGoalMin: number;
+  justStartRoll: boolean;
 }
 
 export interface Prefs {
@@ -182,6 +188,12 @@ export interface Prefs {
   notifyAsked: boolean;
   lampOn: boolean;
   envSound: boolean;
+  calmVisuals: boolean;
+  textLarge: boolean;
+  highContrast: boolean;
+  timerView: 'countdown' | 'elapsed' | 'hidden';
+  /** One-time contextual hints already shown. */
+  hints: string[];
 }
 
 export interface Grant {
@@ -196,6 +208,26 @@ export interface Purchase {
   itemId: string;
   price: number;
   at: number;
+}
+
+/** What the last session was set up as; offered again as the default next time. */
+export interface StudySetup {
+  mode: Mode;
+  minutes?: number;
+  kind: WorkKind;
+  taskId?: string;
+  projectId?: string;
+  at: number;
+}
+
+/** A favourite corner: the room, view, light and sound the user chose to keep. Saved only on request. */
+export interface Corner {
+  env: EnvId;
+  camera?: { pos: [number, number, number]; target: [number, number, number] };
+  timeOfDay: Prefs['timeOfDay'];
+  lampOn: boolean;
+  layers: Record<string, number>;
+  savedAt: number;
 }
 
 export interface MainState {
@@ -218,6 +250,12 @@ export interface MainState {
   recallSeen: Record<string, number>; // sessionId -> last shown at
   secrets: string[];
   lastRoom?: { code: string; pass: string };
+  lastSetup?: StudySetup;
+  corner?: Corner;
+  /** Next-open bookmark for work that is not tied to a task. */
+  bookmark?: { text: string; at: number };
+  /** Rooms the user has spent time in (for the field notes). */
+  visited: string[];
 }
 
 export interface ActiveState {

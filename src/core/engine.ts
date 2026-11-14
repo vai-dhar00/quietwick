@@ -26,6 +26,8 @@ export interface StartOptions {
   kind?: WorkKind;
   envId: EnvId;
   cycle?: number;
+  /** Just Start: roll on past five minutes (default) or stop there. */
+  roll?: boolean;
 }
 
 export function plannedFor(mode: Mode, t: TimerPrefs, minutes?: number): { focusMs: number; breakMs: number } {
@@ -81,6 +83,7 @@ export function startSession(opts: StartOptions, t: TimerPrefs, now: number): Ac
     envId: opts.envId,
     cycle,
     breakMs: isLong ? t.longBreakMin * MIN : breakMs,
+    roll: opts.mode === 'juststart' ? opts.roll !== false : undefined,
   };
 }
 
