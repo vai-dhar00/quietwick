@@ -21,8 +21,8 @@ V3 ("A living sanctuary") is implemented on top of V2. No rewrite: the timer, so
 
 ## Tests
 - `npm test` — 74 unit tests. New in `tests/v3.test.ts` (23): v2→v3 migration from a realistic v2 profile, damaged-block repair, backup round trip of V3 state, backup reminder rules, break extension, room plan honesty, path-finding round furniture and into the nook, Nell's memory/greetings/absence/familiarity/routine/project, all mystery branches, companion behaviour.
-- `node e2e/v3.mjs [KLMNOP]` — 92 browser checks in disposable Chrome profiles (needs `npm run preview` on :4173): K freedom, L presence, M companion and Nell, N the mystery start to finish, O rewards/shop/3D-off/reduced motion/backup→restore, P a V2 profile opening in V3 and layouts. The 3D room is stepped with `window.__qwWorld.advance(seconds)` because software rendering is too slow to wait on frames.
-- `node e2e/run.mjs` — the 64 V1/V2 regression checks. Takes ~13 min under software rendering: run it in the background.
+- `node e2e/v3.mjs [KLMNOP]` — 83 browser checks in disposable Chrome profiles (needs `npm run preview` on :4173): K freedom, L presence, M companion and Nell, N the mystery start to finish, O rewards/shop/3D-off/reduced motion/backup→restore, P a V2 profile opening in V3 and layouts. The 3D room is stepped with `window.__qwWorld.advance(seconds)` because software rendering is too slow to wait on frames.
+- `node e2e/run.mjs` — the 64 V1/V2 regression checks. Takes ~13 min under software rendering (the V3 suite ~11 min): run them in the background.
 - Test-only hooks: `window.__qwForce = { nell, quality, fps }`, `window.__qwWorld`.
 
 ## Deployment
