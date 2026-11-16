@@ -564,7 +564,8 @@ export class World {
   }
 
   preset(name: CameraPreset) {
-    this.setCamera(PRESETS[name]);
+    // The library is wider than the other rooms: its overview steps back to take in the nook.
+    this.setCamera(name === 'overview' && this.state?.env === 'library' ? { pos: [13.4, 9.6, 15.4], target: [1.5, 1.0, -0.5] } : PRESETS[name]);
     setTimeout(() => this.emitCamera(), 1100);
   }
 

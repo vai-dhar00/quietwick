@@ -1,11 +1,11 @@
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { audio } from './audio/engine';
 import { addTask, awardSecret, capsuleReady, finishOnboarding, noteClue, noteDiscovery, rememberRoom, restoreCorner, savePet, setAudio, setAvatar, setPrefs, solveSmallFlame, takeHint } from './core/actions';
-import { KEEPSAKES, NELL_ID } from './core/nell';
-import { settle } from './core/pet';
+import { KEEPSAKES, NELL, NELL_ID } from './core/nell';
+import { favourite, settle } from './core/pet';
 import { TalkPanel, activityNow, atlasCard, closedCard, deskCard, stageNow } from './ui/Talk';
 import { backupDue } from './core/backup';
-import { ENVS, ENV_BY_ID, HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES } from './core/catalog';
+import { ENVS, ENV_BY_ID, HAIR_COLORS, ITEM_BY_ID, OUTFIT_COLORS, SKIN_TONES } from './core/catalog';
 import { levelFromXp, wallet } from './core/economy';
 import * as E from './core/engine';
 import { getController, type SessionEvent } from './core/session';
@@ -20,7 +20,7 @@ import { AudioPanel, CapsulesPanel, RoomsPanel, SettingsPanel, useRoom } from '.
 import { DISCOVERIES, NotesPanel } from './ui/Notes';
 import { ProgressPanel } from './ui/Progress';
 import { ObjectMenu, ReadCardView, RoomSheet, actionsFor, bookCard, runInstant, windowCard, type RoomAction } from './ui/Room';
-import { interactables, type Interactable } from './core/roomplan';
+import { interactables, petSpots, type Interactable } from './core/roomplan';
 import { SanctuaryPanel } from './ui/Sanctuary';
 import { SkyOverlay } from './ui/Sky';
 import { TasksPanel } from './ui/Tasks';
@@ -511,13 +511,17 @@ export default function App() {
   const cornerAway = !!s.main.corner && (s.main.corner.env !== p.env || JSON.stringify(s.main.corner.camera) !== JSON.stringify(p.camera[p.env]) || JSON.stringify(s.main.corner.layers) !== JSON.stringify(Object.fromEntries(Object.entries(s.main.audio.layers).filter(([, v]) => v > 0.001))));
   const showHot = !locked && !u.panel && s.main.onboarded && !s.active.summaryId && !u.rest;
 
+  const petItem = ITEM_BY_ID[p.companion];
+  const petName = petItem && petItem.id !== 'comp-none' ? petItem.name.split(' ')[0] : '';
+  const petFav = useMemo(() => favourite(s.main.pet, petSpots(p.env, s.main.layout.slots))?.label, [s.main.pet, p.env, s.main.layout.slots]);
   const nellActivity = activityNow(NELL_ID, now);
   const nellStageNow = stageNow(s, now);
   const worldState: WorldState = useMemo(
     () => ({
       env: p.env,
       theme: s.main.layout.theme,
-      quality: p.quality === 'off' ? 'low' : p.quality,
+      // Tests may ask for the cheapest renderer; nobody else can.
+      quality: (window as unknown as { __qwForce?: Record<string, string> }).__qwForce?.quality === 'low' || p.quality === 'off' ? 'low' : p.quality,
       timeOfDay: tod,
       reducedMotion: reduced,
       avatar: s.main.avatar,
@@ -881,7 +885,43 @@ export default function App() {
       {u.panel === 'rooms' && <RoomsPanel s={s} onJoin={joinRoom} />}
       {u.panel === 'settings' && <SettingsPanel s={s} world={world} />}
       {u.panel === 'sky' && <SkyOverlay s={s} reduced={reduced} />}
-      {u.panel === 'room' && !locked && <RoomSheet s={s} can3d={use3d} seatedOn={world?.playerState().seat ?? null} onAct={chooseAction} />}
+      {u.panel === 'room' && !locked && (
+        <RoomSheet
+          s={s}
+          can3d={use3d}
+          seatedOn={world?.playerState().seat ?? null}
+          onAct={chooseAction}
+          extra={
+            <ul className="room-list">
+              {p.env === 'library' && (
+                <li data-testid="room-nell">
+                  <strong>Nell, in the nook</strong>
+                  <span className="hint">{NELL.activities[nellActivity]?.describe({ stage: nellStageNow })}</span>
+                  <div className="row wrap">
+                    <button className="btn small" onClick={() => talkTo(NELL_ID)} data-testid="room-nell-talk">
+                      Say hello
+                    </button>
+                    <button className="btn small" onClick={() => ui.read(deskCard(s, Date.now()))} data-testid="room-nell-desk">
+                      Look at her desk
+                    </button>
+                    {nellStageNow >= 5 && (
+                      <button className="btn small" onClick={() => ui.read(atlasCard())}>
+                        Look at the atlas
+                      </button>
+                    )}
+                  </div>
+                </li>
+              )}
+              {petName && (
+                <li data-testid="room-pet">
+                  <strong>{petName}</strong>
+                  <span className="hint">{petFav ? `Probably ${petFav} — the favourite spot lately.` : 'Somewhere about. No favourite spot yet.'} Needs nothing from you.</span>
+                </li>
+              )}
+            </ul>
+          }
+        />
+      )}
       {menu && !locked && <ObjectMenu title={menu.it.label} x={menu.x} y={menu.y} actions={actionsFor(menu.it, s, world?.playerState().seat ?? null)} onPick={(a) => chooseAction(menu.it, a)} onClose={() => setMenu(null)} />}
       {u.read && !locked && <ReadCardView card={u.read} onClose={() => ui.read(null)} />}
       {u.talk && !locked && <TalkPanel key={u.talk} id={u.talk} onEffect={onTalkEffect} onClose={() => ui.talk(null)} />}

@@ -178,6 +178,15 @@ export class PlayerCtl {
     this.setAct(a, forSeconds);
   }
 
+  /** Appear, standing, at a point (coming in from outside the room). */
+  enterAt(p: P, yaw: number) {
+    this.errand = false;
+    this.seat = null;
+    this.avatar?.setStance('stand', {}, true);
+    const q = this.nav?.nearest(p.x, p.z) ?? p;
+    this.m.set(q.x, q.z, yaw);
+  }
+
   private setAct(a: Act, forSeconds = 0) {
     this.act = a;
     this.actUntil = forSeconds ? this.t + forSeconds : 0;

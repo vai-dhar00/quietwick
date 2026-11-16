@@ -2,6 +2,7 @@
 // shared, so switching rooms or redecorating never leaks GPU objects.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -191,4 +192,43 @@ export function disposeKit() {
   matCache.forEach((m) => m.dispose());
   geoCache.clear();
   matCache.clear();
+}
+
+/**
+ * Fold the static meshes under `root` into one mesh per material, so a piece of
+ * furniture costs a handful of draw calls instead of dozens. Anything marked
+ * `userData.dyn` (and everything below it) is left alone, as are floors.
+ * Returns the merged meshes; their geometries are owned by the caller.
+ */
+export function mergeStatic(root: THREE.Object3D): THREE.Mesh[] {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map<string, { m: THREE.Material; geos: THREE.BufferGeometry[]; cast: boolean }>();
+  const gone: THREE.Mesh[] = [];
+  const walk = (o: THREE.Object3D) => {
+    if (o.userData.dyn || o.userData.floor || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.Light).isLight) return;
+    const me = o as THREE.Mesh;
+    if (me.isMesh && !Array.isArray(me.material) && me.geometry.index && o !== root) {
+      const key = me.material.uuid + (me.castShadow ? '|c' : '|n');
+      let b = buckets.get(key);
+      if (!b) buckets.set(key, (b = { m: me.material, geos: [], cast: me.castShadow }));
+      b.geos.push(me.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, me.matrixWorld)));
+      gone.push(me);
+    }
+    for (const c of o.children.slice()) walk(c);
+  };
+  walk(root);
+  const out: THREE.Mesh[] = [];
+  for (const b of buckets.values()) {
+    const g = mergeGeometries(b.geos, false);
+    for (const x of b.geos) x.dispose();
+    if (!g) continue;
+    const mesh = new THREE.Mesh(g, b.m);
+    mesh.castShadow = b.cast;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    out.push(mesh);
+  }
+  for (const me of gone) me.removeFromParent();
+  return out;
 }

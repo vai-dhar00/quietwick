@@ -8,6 +8,8 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || '/
 const errors = [];
 const newCtx = async (opts = {}) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ...opts });
+  // Software rendering is slow: ask for the cheapest renderer so the suite tests behaviour, not patience.
+  await ctx.addInitScript(() => { window.__qwForce = { quality: 'low' }; });
   ctx.on('page', (p) => { p.on('console', (m) => m.type() === 'error' && errors.push(m.text())); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); });
   return ctx;
 };
@@ -21,6 +23,8 @@ const rewind = (p, leftMs) => p.evaluate((left) => {
 }, leftMs);
 const reload = async (p, wait = 'dock-focus') => { await p.reload({ waitUntil: 'load' }); await p.waitForSelector(`[data-testid=${wait}]`); };
 // Screenshots are for human review only; under software rendering one can time out, which must not fail the run.
+// End-and-discard in one go: the confirmation only stays up for five seconds.
+const discard = (p) => p.evaluate(async () => { document.querySelector('[data-testid=end]').click(); await new Promise((r) => setTimeout(r, 400)); [...document.querySelectorAll('.hud .confirm button')].find((b) => b.textContent.includes('Discard')).click(); });
 const shot = (p, n) => p.screenshot({ path: `e2e/shots/${n}.png`, timeout: 12000 }).catch(() => console.log('NOTE  screenshot skipped: ' + n));
 
 // ============================================================ A. first run, core loop
@@ -86,8 +90,7 @@ await shot(page, 'v2-welcome');
 await T(page, 'welcome-start').click();
 await page.waitForSelector('[data-testid=hud]');
 ok('Resume starts a new session on the same task', (await ls(page, 'active')).session.taskId === (await ls(page, 'main')).tasks[0].id);
-await T(page, 'end').click();
-await page.getByRole('button', { name: 'Discard' }).click();
+await discard(page);
 await T(page, 'dock-focus').click();
 ok('focus panel: one primary action, Just Start, the rest tucked away', await T(page, 'resume-start').isVisible() && await T(page, 'just-start').isVisible() && !(await T(page, 'mode-deep').isVisible()) && await T(page, 'bookmark-line').isVisible());
 await shot(page, 'v2-focus');
@@ -216,8 +219,7 @@ ok('focus lands on the primary action', await page.evaluate(() => document.activ
 await page.keyboard.press('Enter');
 await page.waitForSelector('[data-testid=hud]');
 ok('whole start journey works from the keyboard; timer can be hidden', (await T(page, 'hud-time').innerText()).includes('·'));
-await T(page, 'end').click();
-await page.getByRole('button', { name: 'Discard' }).click();
+await discard(page);
 await T(page, 'dock-sky').click();
 ok('sky: one star per session', (await page.locator('.sky-head h2').innerText()).startsWith('3 stars'));
 await T(page, 'sky-close').click();
@@ -284,8 +286,7 @@ await T(page, 'resume-start').click();
 await page.waitForSelector('[data-testid=hud]');
 ok('narrow window: timer, pause, sound and end all fit', await page.evaluate(() => ['hud-time', 'pause', 'hud-sound', 'end'].every((id) => { const r = document.querySelector(`[data-testid=${id}]`).getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })));
 await shot(page, 'v2-compact');
-await T(page, 'end').click();
-await page.getByRole('button', { name: 'Discard' }).click();
+await discard(page);
 await page.setViewportSize({ width: 1440, height: 900 });
 await page.waitForSelector('canvas.world-canvas');
 ok('widening the window brings the room back', true);

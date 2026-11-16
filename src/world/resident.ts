@@ -74,10 +74,13 @@ export class ResidentCtl {
   setActivity(activity: string, snap: boolean) {
     if (activity === this.activity) return;
     const first = !this.activity;
+    const wasOut = !first && !this.root.visible;
     this.activity = activity;
     const a = ACTS[activity];
     this.root.visible = !!a;
     if (!a) return;
+    // Back from an errand: she comes in at the far end of the nook, not out of thin air where she last stood.
+    if (wasOut && !snap) this.body.enterAt({ x: 7.9, z: 0.35 }, -2.4);
     const [where, act] = a;
     this.act = act;
     const thing = THINGS[where];

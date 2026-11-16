@@ -398,7 +398,10 @@ const SHORTCUTS: [string, string][] = [
   ['R', 'Study rooms'],
   ['S', 'Sound mixer'],
   ['M', 'Mute / unmute'],
-  ['P', 'Park a thought (while focusing)'],
+  ['P', 'Notebook: park a thought, from anywhere'],
+  ['L', 'Look around: the room as a list'],
+  ['← ↑ → ↓', 'Walk your avatar (when not focusing)'],
+  ['1–5', 'Camera views (5 is Nell’s nook, in the library)'],
   ['Z', 'Quiet view'],
   ['1 – 4', 'Camera: room, desk, close-up, window'],
   ['Esc', 'Close the open panel'],
@@ -499,6 +502,7 @@ export function SettingsPanel({ s, world }: { s: Slices; world: World | null }) 
       </dl>
 
       <h4 className="sect">Your data</h4>
+      <Toggle checked={p.backupReminders} onChange={(v) => setPrefs({ backupReminders: v })} label="Offer a backup after real progress" hint="Never on a calendar and never while you are focusing — only after a fair number of new sessions or changes since your last export." />
       <p className="hint">Everything is kept in this browser only — it is not backed up or synced anywhere. A backup file is the way to protect it or move it to another device.</p>
       <button className="btn small" onClick={() => ui.open('progress', 'data')}>
         Back up or restore…

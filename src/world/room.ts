@@ -7,7 +7,7 @@ import { FLAME, FLAME_RING } from '../core/lore';
 import type { EnvId } from '../core/types';
 import { buildNook, type Nook } from './nook';
 import { buildWickCandle } from './decor';
-import { at, box, canvasTexture, cone, cyl, disc, dome, gradientTexture, group, interactive, mat, noShadow, ownMat, plane, rot, scl, shade, sphere, torus } from './kit';
+import { at, box, canvasTexture, cone, cyl, disc, dome, gradientTexture, group, interactive, mat, mergeStatic, noShadow, ownMat, plane, rot, scl, shade, sphere, torus } from './kit';
 
 export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
 
@@ -719,6 +719,8 @@ export class Room {
     pl.position.set(-1.6, 2.7, -5.3);
     out.add(pl);
     noShadow(out);
+    out.traverse((o) => void ((o as THREE.PointLight).isLight && (o.userData.dyn = true)));
+    this.own.push(...mergeStatic(out));
     r.add(out);
 
     this.addRain(-7, 9.5, -7.6, -4.5);
@@ -726,6 +728,7 @@ export class Room {
     // Nell's nook, at the east end.
     this.nook = buildNook(p, ROOM.h, (c, i, d, x, y, z) => void this.addWarm(c, i, d, x, y, z));
     r.add(this.nook.root);
+    this.own.push(...this.nook.own);
     r.add(at(box(3.6, 0.5, 4.2, mat('#26352f')), 9.3, -0.27, -6.55));
   }
 

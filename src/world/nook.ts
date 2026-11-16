@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { NOOK } from '../core/roomplan';
-import { at, box, cone, cyl, disc, interactive, mat, ownMat, rot, scl, shade, sphere, torus } from './kit';
+import { at, box, cone, cyl, disc, interactive, mat, mergeStatic, ownMat, rot, scl, shade, sphere, torus } from './kit';
 
 export interface NookPalette {
   wall: string;
@@ -15,6 +15,8 @@ export interface NookPalette {
 
 export interface Nook {
   root: THREE.Group;
+  /** Geometries made for this nook, to be disposed with the room. */
+  own: THREE.Mesh[];
   /** How far the atlas has come (0–5) and whether she has stepped out. */
   set(stage: number, out: boolean): void;
   update(t: number): void;
@@ -153,7 +155,7 @@ export function buildNook(p: NookPalette, H: number, addWarm: (color: string, in
   dk.position.set(NOOK.desk.x, 0, NOOK.desk.z);
   interactive(dk, 'use:nell-desk', 'Nell’s desk');
   g.add(dk);
-  addWarm('#ffd9a0', 1.0, 6, NOOK.desk.x - 0.5, 1.3, NOOK.desk.z + 0.55);
+  addWarm('#ffd9a0', 1.25, 7, NOOK.desk.x - 0.7, 1.6, NOOK.desk.z + 0.7);
 
   // Stool
   const stool = new THREE.Group();
@@ -222,12 +224,22 @@ export function buildNook(p: NookPalette, H: number, addWarm: (color: string, in
   stand.rotation.y = -0.5;
   interactive(stand, 'use:atlas', 'The atlas, plate XIV');
   g.add(stand);
-  addWarm('#ffc27a', 1.0, 5, 6.2, 2.6, -0.4);
-
-  g.traverse((o) => {
-    const me = o as THREE.Mesh;
-    if (me.isMesh && !me.userData.floor && me !== books) me.castShadow = true;
-  });
+  // Only the big pieces throw shadows; the small things on them would cost more than they show.
+  for (const big of [sh, dk, ch, cart]) {
+    big.traverse((o) => {
+      const me = o as THREE.Mesh;
+      if (me.isMesh) {
+        const bb = me.geometry.boundingBox ?? (me.geometry.computeBoundingBox(), me.geometry.boundingBox!);
+        me.castShadow = bb.getSize(new THREE.Vector3()).length() > 0.5;
+      }
+    });
+  }
+  for (const d of [atlas, card, lect, shadeMesh]) d.userData.dyn = true;
+  const own: THREE.Mesh[] = [];
+  const shell = new THREE.Group();
+  for (const c of g.children.slice()) if ((c as THREE.Mesh).isMesh && !c.userData.floor && c !== books) shell.add(c);
+  g.add(shell);
+  for (const part of [shell, sh, dk, stool, cart, ch, tb, frameHolder, stand]) own.push(...mergeStatic(part));
 
   const starM = mat('#3d405b');
   const drawFlame = (into: THREE.Group, count: number, sc: number, ox: number) => {
@@ -239,6 +251,7 @@ export function buildNook(p: NookPalette, H: number, addWarm: (color: string, in
   let lastKey = '';
   return {
     root: g,
+    own,
     set(stage, out) {
       const key = stage + ':' + out;
       if (key === lastKey) return;

@@ -66,7 +66,7 @@ export function threads(main: MainState, completedSessions: number): string[] {
 /** A nudge for someone who is stuck: the gentlest useful one first, plainer each time it is asked for. */
 export function hint(main: MainState, completedSessions: number, metNell: boolean): string {
   const c = clues(main, completedSessions);
-  const plain = main.lore.hints >= 2;
+  const plain = main.lore.hints >= 1;
   if (c.solved) return 'This one is finished. There are other loose ends, but they are not ready yet.';
   if (!c.plate) return !metNell ? (plain ? 'Someone works in the nook at the east end of the library. Go and say hello when you are not studying.' : 'You are not the only one who works here.') : plain ? 'Visit Nell again after your next session and ask how the atlas is going. Then ask whether anything is missing from it.' : 'Nell is mending something. She says more about it once she knows you a little.';
   if (!c.sky) return !c.skyOpen ? (plain ? `Finish ${SKY_AFTER_SESSIONS} sessions, then open your sky and look for stars that are not sessions.` : 'Some stars only show to people who keep working here. Give it a few sessions, then look up.') : plain ? 'Open your sky. Down in one corner there is a figure that is not made of your sessions. Click it.' : 'Not every star in your sky is one of yours.';

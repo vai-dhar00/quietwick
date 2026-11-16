@@ -83,10 +83,12 @@ export function TalkPanel({ id, onEffect, onClose }: { id: string; onEffect: (e:
   const def = RESIDENTS[id];
   const [node, setNode] = useState<TalkNode | null>(null);
   const started = useRef(false);
+  const turns = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const apply = (st: TalkStep) => {
     saveResident(id, st.mem);
     for (const e of st.effects) onEffect(e);
+    turns.current++;
     if (st.node) setNode(st.node);
     else onClose();
   };
@@ -110,7 +112,7 @@ export function TalkPanel({ id, onEffect, onClose }: { id: string; onEffect: (e:
           Leave
         </button>
       </div>
-      {what && <span className="hint">{what}</span>}
+      {what && turns.current <= 1 && <span className="hint">{what}</span>}
       <div className="talk-lines" aria-live="polite">
         {node.lines.map((l, i) =>
           l.startsWith('~') ? (
