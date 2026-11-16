@@ -1,46 +1,48 @@
 # Quietwick — development status
 
-_Updated 2026-11-14 · branch `v2` → merged to `main` on release · live at https://quietwick.vercel.app_
+_Updated 2026-11-16 · branch `v3` (merged to `main` on release) · live at https://quietwick.vercel.app_
 
 ## Current state
-V2 ("The next chapter") is implemented on top of V1. No rewrite; V1 systems were extended.
+V3 ("A living sanctuary") is implemented on top of V2. No rewrite: the timer, sound, Favourite Corner and focus flow are unchanged. Active stage: **5 — test, preview, deploy**.
 
-## What V2 added (all in existing files unless noted)
-| Area | What | Where |
+## V3 outcomes
+| Change | What works | Where |
 | --- | --- | --- |
-| Begin / return | Focus panel leads with one **Start / Continue** action (last setup), **Just Start** with an explicit *keep going / stop at five* choice, everything else under *More options*. Returning users get a dismissible **Welcome back** card with their task and bookmark. Nothing auto-starts. | `ui/Focus.tsx`, `App.tsx` (`WelcomeBack`), `core/session.ts` (`lastSetup`), `core/engine.ts` (`roll`) |
-| Favourite corner | Saved only on request (My room › Places): room, camera, light, lamp, sound mix. *Return to my corner* restores those; never touches mute, volume or a timer. | `core/actions.ts` (`saveCorner`, `restoreCorner`), `ui/Sanctuary.tsx` |
-| Next-open bookmark | Optional "Next time, begin with…" on the summary card and in the task editor; shown on Welcome back and in the focus panel; per task, or general when there is no task. | `core/actions.ts` (`setBookmark`), `ui/Focus.tsx`, `ui/Tasks.tsx` |
-| Sound | New free layer **Gentle window patter** (separate drops scheduled on the audio clock, almost no hiss). Quick picks: Silence / Rainfall / Gentle rain / Favourite mix; full mixer under *More sounds*. Limiter + per-layer headroom, slower fades, quieter defaults for new profiles. Sound starts only from a sound control or a session start, never from a stray click or a reload. Rooms no longer change the mix unless opted in. | `audio/engine.ts`, `ui/Panels.tsx` (`AudioPanel`) |
-| Comfort | Settings › Comfort: three transparent presets, reduce motion, still weather, quiet view, larger text, stronger contrast, timer shows time left / time so far / nothing. | `ui/Panels.tsx` (`SettingsPanel`), `core/actions.ts` (`COMFORT_PRESETS`) |
-| Finish | "That's enough for today": lamp out, avatar leans back, companion sleeps, no dock, no prompts. | `ui/Focus.tsx`, `App.tsx` (`RestCard`), `world/avatar.ts` (`rest` pose) |
-| Thought parking | Labelled button on the timer, review link on the summary, clearer tab name. | `ui/Focus.tsx`, `ui/Tasks.tsx` |
-| Discovery | Three handcrafted finds (lamp-off wall stars, an odd book in the library, a photograph in the cabin) plus the existing companion one. **Wick's field notes** (click the logo, or N): places, finds, and a tiny Study Trail of finished tasks. No rewards for new finds; nothing surfaces during a session. | `world/room.ts`, `ui/Notes.tsx` (new) |
-| Navigation | Dock labels: Tasks, Progress, My room, Sky, Friends, Sound. Sound button on the timer. | `App.tsx` |
-| Compact view | Under 560 px wide the 3D room is not mounted; timer, task and sound remain. | `App.tsx`, `panels.css` |
+| 1 Freedom | **Notebook everywhere**: top-bar button and `P`, before/during/between sessions, over any panel; the draft survives closing and reloading; it writes to the existing parked-thoughts list. **Breaks are free**: dock, shop, decorating, rooms, sky, field notes, Nell and walking all work; the break clock sits above the dock. When it runs out a notice offers *Back to work* / *2 more minutes* / dismiss — nothing closes, moves or restarts. **Backup offer** after real progress since the last export (never by calendar, never during focus), with *Later* and *Don't remind me*. | `ui/Extras.tsx`, `core/backup.ts`, `App.tsx`, `core/session.ts` |
+| 2 Presence | Avatar has hips and knees: sits, stands, walks. Click a seat to walk round the furniture and sit; click the floor or use the arrow keys to walk. **Capabilities** (`seat`, `shelf`, `window`, `light`, `music`, `perch`, `scope`) are declared per object in one plan; menus, hotspots and the text view only list what is implemented. Bookshelf: browse (14 authored books) / session books. Window: look out / sky / change the hour. Seats: desk chair, library armchair, beanbag, floor cushion. A focus session walks the avatar back to the desk and keeps it there; at the desk it writes, turns pages and occasionally sips. | `core/nav.ts`, `core/roomplan.ts`, `world/actors.ts`, `world/avatar.ts`, `world/World.ts`, `ui/Room.tsx` |
+| 3 Life | **Companion** (cat/fox): scored choices from energy, fondness per spot, new furniture, time of day and whether you are busy — naps, sits, grooms, watches the window, wanders, inspects new furniture, visits you, occasional zoomies; persistent soft preferences; sometimes ignores a pat. Quiet actions only while you focus. **Nell Harrowgate**, the librarian: a nook at the east end of the library, a clock-driven routine (shelving, cart, restoring, tea, reading, rounds, dozing, out for bread with a card left on the desk), authored dialogue with choices, and memory (met, visits, familiarity, your answers, topics heard, recent greetings). Her atlas restoration advances with time and visits. Generic resident framework; one resident. | `core/pet.ts`, `world/petActor.ts`, `core/resident.ts`, `core/nell.ts`, `world/resident.ts`, `world/nook.ts`, `ui/Talk.tsx` |
+| 4 Rewards | Coins fly to the balance with the amount shown, only at the moment of earning (event-driven; reloads, other tabs and restores never replay it). Reduced motion shows the amount only. Seven new items: four cheap decorations (15–25), floor cushion (60), wicker basket (75), record player (220, its own sound layer). Shop marks usable items. | `ui/Extras.tsx` (`RewardFx`), `core/catalog.ts`, `world/decor.ts`, `audio/engine.ts` |
+| 5 Mystery | **Sky** rewritten for legibility: one star = one finished session, solid line = same day, dotted = next day, clusters by subject or week, click for session details, plain-language legend. **The Small Flame**: a fixed 14-star figure appears after 3 sessions; the same figure is under the paint on the library wall (lamp out); Nell's atlas is missing plate XIV. Telling her (and counting correctly) reveals her grandmother Ada's wall and that Nell painted over it. Loose threads and optional, progressively plainer hints live in the field notes. | `ui/Sky.tsx`, `core/lore.ts`, `core/nell.ts`, `ui/Notes.tsx` |
 
 ## Data
-- Storage keys unchanged (`quietwick:v1:main|active|history`). `main.version` 1 → 2 via `migrateMain` (`core/store.ts`): additive only, unknown fields kept, runs in memory on load; storage is rewritten only by the next ordinary save.
-- One behavioural migration: `prefs.envSound` is set to `false` (rooms keep your mix). Existing sound levels and mute are untouched.
-- New optional fields: `lastSetup`, `corner`, `bookmark`, `visited`, `task.next`, `audio.favorite`, `timer.justStartRoll`, `prefs.{calmVisuals,textLarge,highContrast,timerView,hints}`, `session.roll`.
+- Storage keys unchanged. `main.version` 2 → 3 (`migrateMain`): additive only, in memory on load; storage is rewritten by the next ordinary save. Damaged V3 blocks are rebuilt empty without touching anything else.
+- New: `residents` (per-resident memory, `v:1`), `pet` (`v:1`), `lore` (`v:1`), `backup`, `prefs.backupReminders`, `prefs.floorLampOn`. All are inside `main`, so the existing JSON backup exports and restores them.
+- Rewards: wallet is still derived. The mystery's one-time 40 coins is a keyed grant (`secret:small-flame`).
 
 ## Tests
-- `npm test` — 51 unit tests (engine, economy, store, controller, stats, V2 migration from a realistic v1 profile, Just Start choice, bookmark, corner, room sound).
-- `node e2e/run.mjs` — 64 browser checks in disposable Chrome profiles (needs `npm run preview` on :4173). Covers the V1 core loop plus every V2 item above, measured sound levels, backup export → restore in a second profile, a v1 profile opening in v2, 1366/1920 layouts, the narrow view, and keyboard start.
-- Sound is measured, not heard: Rainfall vs Gentle patter differ in level (~0.028 vs ~0.003 RMS, peaks 0.12 vs 0.06) and frame-to-frame variation (0.08 vs 0.67); all 14 layers at full volume peak at 0.56 (no clipping).
+- `npm test` — 74 unit tests. New in `tests/v3.test.ts` (23): v2→v3 migration from a realistic v2 profile, damaged-block repair, backup round trip of V3 state, backup reminder rules, break extension, room plan honesty, path-finding round furniture and into the nook, Nell's memory/greetings/absence/familiarity/routine/project, all mystery branches, companion behaviour.
+- `node e2e/v3.mjs [KLMNOP]` — 92 browser checks in disposable Chrome profiles (needs `npm run preview` on :4173): K freedom, L presence, M companion and Nell, N the mystery start to finish, O rewards/shop/3D-off/reduced motion/backup→restore, P a V2 profile opening in V3 and layouts. The 3D room is stepped with `window.__qwWorld.advance(seconds)` because software rendering is too slow to wait on frames.
+- `node e2e/run.mjs` — the 64 V1/V2 regression checks. Takes ~13 min under software rendering: run it in the background.
+- Test-only hooks: `window.__qwForce = { nell, quality, fps }`, `window.__qwWorld`.
 
 ## Deployment
-- Vercel project `quietwick` (Hobby), Git-linked to private `vai-dhar00/quietwick`. `main` = production; other branches get preview deployments.
-- Rollback: Vercel dashboard › Deployments › previous production › Promote, or `git revert` the merge on `main`.
-- The sandbox cannot reach `*.vercel.app`; live checks are done through Chrome.
-
-## Deferred
-More rooms; friend visits to each other's sanctuaries; full Study Trail with 3D mementos; larger field notes; thought categories; account sync; a "find a tool" directory.
+- Vercel project `quietwick` (Hobby), Git-linked to private `vai-dhar00/quietwick`. `main` = production; other branches get preview deployments (Vercel-auth protected, separate origin and storage).
+- Rollback: Vercel dashboard › Deployments › previous production › Promote, or `git revert` on `main`.
 
 ## Known limits
-- Data is per browser; backup file is the only transfer.
-- Friend rooms verified between two tabs on one machine only.
-- A frozen background tab can delay the completion chime; the credited time is still exact.
+- Software-rendered frame rate is ~15% lower than V2 (1.5 vs 1.75 fps in the headless test browser); draw calls were cut back by merging static nook and outdoor geometry. Check on real hardware.
+- Nell exists only in the library. Cabin and observatory have walking, the window, the desk chair and purchased seats, but no room-specific objects to use yet.
+- Dialogue is finite and authored (about 110 lines). After the story is told, greetings rotate and topics settle on a final line.
+- The companion's energy is not saved between visits; only its preferences are.
+- Walking guests (friend rooms) are not synchronised: friends still appear seated.
+- Sound is measured, not heard, including the new record-player layer.
+- Data is per browser; a backup file is the only transfer.
+
+## Remaining / deferred
+Residents beyond Nell (the astronomer "V." is seeded in dialogue only); a second mystery; room-specific interactions for cabin and observatory; saved companion energy; Study Trail mementos; seasonal collections; friend visits.
+
+## Usage credits
+Not measurable from inside the session. Claude settings showed $4.01 of a $35 monthly limit used before V3 began (auto-reload off).
 
 ## Exact next action
-None pending. For new work: branch from `main`, run both suites, push the branch for a preview, then merge.
+None pending after release. For new work: branch from `main`, run `npm test`, `node e2e/v3.mjs`, `node e2e/run.mjs` (background), push the branch for a preview, then merge.

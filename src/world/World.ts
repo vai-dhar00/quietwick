@@ -601,7 +601,9 @@ export class World {
     this.last = now;
     // Frame budget: calmer and cheaper while you are focusing or on low quality.
     const s = this.state;
-    const fps = !s ? 60 : s.quality === 'low' ? 24 : s.calm ? 30 : s.reducedMotion ? 30 : 60;
+    // Tests under software rendering may throttle drawing so the page stays responsive; nobody else can.
+    const forced = Number((window as unknown as { __qwForce?: Record<string, string> }).__qwForce?.fps) || 0;
+    const fps = forced ? forced : !s ? 60 : s.quality === 'low' ? 24 : s.calm ? 30 : s.reducedMotion ? 30 : 60;
     this.acc += rawDt;
     if (this.acc < 1 / fps - 0.002) return;
     const dt = Math.min(this.acc, 0.1);

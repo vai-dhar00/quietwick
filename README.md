@@ -63,3 +63,12 @@ A static site on Vercel's free Hobby plan. No environment variables, no database
 - Data lives in one browser. Use Progress › Your data to move it.
 - Browsers can freeze a hidden tab; the session still counts correctly, but the chime/notification can arrive late.
 - Peer-to-peer rooms depend on free public relays and can be blocked by strict networks.
+
+## V3 — a living sanctuary
+
+- **Notebook anywhere** (`P` or the notebook button), free breaks with a gentle end-of-break notice, and a backup offer that follows real progress.
+- **A room you can be in**: click a seat, the bookshelf or the window and the avatar walks over; arrow keys walk directly. Objects declare what they can do in `src/core/roomplan.ts`; nothing looks usable that is not.
+- **Residents**: the companion makes its own choices (`src/core/pet.ts`); Nell Harrowgate keeps the nook at the east end of the library, follows the clock, and remembers your conversations (`src/core/resident.ts`, `src/core/nell.ts`). All dialogue is authored; there is no AI chat and no network call.
+- **Rewards and a mystery**: coins land with a short animation only when really earned; seven new shop items; a readable sky; and one optional mystery, *The Small Flame*.
+
+Tests: `npm test` (74), `node e2e/v3.mjs` (V3 browser checks), `node e2e/run.mjs` (V1/V2 regression, slow under software rendering). See `DEVELOPMENT_STATUS.md`.

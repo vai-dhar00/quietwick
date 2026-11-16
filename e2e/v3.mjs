@@ -11,7 +11,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || '/
 const errors = [];
 const newCtx = async (opts = {}, force = { nell: 'restore' }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ...opts });
-  await ctx.addInitScript((f) => { window.__qwForce = { quality: 'low', ...f }; }, force);
+  await ctx.addInitScript((f) => { window.__qwForce = { quality: 'low', fps: '1.5', ...f }; }, force);
   ctx.on('page', (p) => { p.on('console', (m) => m.type() === 'error' && errors.push(m.text())); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); });
   return ctx;
 };
@@ -219,7 +219,7 @@ if (only.includes('M')) {
   for (let i = 0; i < 12; i++) { await sim(p, 25); const s = await pet(p); if (s.action) calm.add(s.action); }
   ok('during focus it keeps to quiet things and never comes to fetch you', [...calm].every((a) => ['nap', 'sit', 'groom', 'watch'].includes(a)), [...calm].join(','));
   const n0 = await nellS(p);
-  await p.evaluate(() => { window.__qwForce = { quality: 'low', nell: 'rounds' }; });
+  await p.evaluate(() => { window.__qwForce = { quality: 'low', fps: '1.5', nell: 'rounds' }; });
   await p.keyboard.press('z'); await p.keyboard.press('z');
   await sim(p, 20);
   const n1 = await nellS(p);
@@ -229,14 +229,14 @@ if (only.includes('M')) {
   await sim(p, 40);
   const n2 = await nellS(p);
   ok('…and gets on with her rounds once you are free', n2.activity === 'rounds' && !n2.seat && n2.x < 0, JSON.stringify(n2));
-  await p.evaluate(() => { window.__qwForce = { quality: 'low', nell: 'out' }; });
+  await p.evaluate(() => { window.__qwForce = { quality: 'low', fps: '1.5', nell: 'out' }; });
   await p.keyboard.press('z'); await p.keyboard.press('z');
   await sim(p, 1);
   ok('sometimes she is simply out', (await nellS(p)).visible === false && await hot(p, 'use:nell').count() === 0);
   await hot(p, 'use:nell-desk').click();
   ok('…and leaves a card on her desk', (await p.locator('.read-card').innerText()).includes('Gone for bread'));
   await T(p, 'read-close').click();
-  await p.evaluate(() => { window.__qwForce = { quality: 'low', nell: 'shelve' }; });
+  await p.evaluate(() => { window.__qwForce = { quality: 'low', fps: '1.5', nell: 'shelve' }; });
   await p.keyboard.press('z'); await p.keyboard.press('z');
   await sim(p, 1);
   const entering = await nellS(p);
@@ -259,7 +259,7 @@ if (only.includes('M')) {
 if (only.includes('N')) {
   const p = page3d;
   await quiet(p);
-  await p.evaluate(() => { window.__qwForce = { quality: 'low', nell: 'restore' }; });
+  await p.evaluate(() => { window.__qwForce = { quality: 'low', fps: '1.5', nell: 'restore' }; });
   await p.keyboard.press('z'); await p.keyboard.press('z');
   await sim(p, 30);
   await T(p, 'dock-sky').click();

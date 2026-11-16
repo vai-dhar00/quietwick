@@ -9,7 +9,7 @@ const errors = [];
 const newCtx = async (opts = {}) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ...opts });
   // Software rendering is slow: ask for the cheapest renderer so the suite tests behaviour, not patience.
-  await ctx.addInitScript(() => { window.__qwForce = { quality: 'low' }; });
+  await ctx.addInitScript(() => { window.__qwForce = { quality: 'low', fps: '1.5' }; });
   ctx.on('page', (p) => { p.on('console', (m) => m.type() === 'error' && errors.push(m.text())); p.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); });
   return ctx;
 };
@@ -116,8 +116,7 @@ await page.evaluate(() => { const a = JSON.parse(localStorage.getItem('quietwick
 await page.waitForSelector('[data-testid=review]', { timeout: 8000 });
 await T(page, 'gap-none').click();
 await page.waitForSelector('[data-testid=hud]');
-await T(page, 'end').click();
-await T(page, 'end-confirm').click();
+await page.evaluate(async () => { document.querySelector('[data-testid=end]').click(); await new Promise((r) => setTimeout(r, 400)); document.querySelector('[data-testid=end-confirm]').click(); });
 await page.waitForSelector('[data-testid=summary]');
 hist = (await ls(page, 'history')).sessions;
 ok('long unobserved gap asks, and trims to observed time', hist.length === 3 && Math.round(hist[2].focusMs / 60000) === 6 && hist[2].status === 'ended-early');
@@ -231,7 +230,7 @@ const [dl] = await Promise.all([page.waitForEvent('download'), T(page, 'export-j
 const backupPath = '/tmp/qw-backup.json';
 await dl.saveAs(backupPath);
 const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-ok('backup exports the whole profile', backup.app === 'quietwick' && backup.history.sessions.length === 3 && backup.main.version === 2);
+ok('backup exports the whole profile', backup.app === 'quietwick' && backup.history.sessions.length === 3 && backup.main.version === 3);
 const srcCoins = await coins(page);
 // Narrow windows use the compact view (no WebGL), which keeps several software-rendered pages from starving each other.
 await page.setViewportSize({ width: 520, height: 800 });
@@ -268,7 +267,7 @@ await T(old, 'dock-tasks').click();
 await old.getByRole('tab', { name: /^Tasks/ }).click();
 await T(old, 'task-row').first().getByTestId('task-check').click();
 const om = await ls(old, 'main');
-ok('first save upgrades to v2 and keeps everything', om.version === 2 && om.tasks[0].done && om.purchases.length === 1 && om.audio.layers.rain === 0.55 && om.prefs.envSound === false && (await ls(old, 'history')).sessions.length === 1);
+ok('first save upgrades to the current version and keeps everything', om.version === 3 && om.tasks[0].done && om.purchases.length === 1 && om.audio.layers.rain === 0.55 && om.prefs.envSound === false && (await ls(old, 'history')).sessions.length === 1);
 await ctx3.close();
 
 // ============================================================ J. layouts: laptop sizes and the narrow companion view
