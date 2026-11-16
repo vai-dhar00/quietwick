@@ -7,8 +7,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SlotId } from '../core/catalog';
 import { NavGrid, type P } from '../core/nav';
-import { ITEM_USE, interactables, navSpec, type Interactable } from '../core/roomplan';
+import { ITEM_USE, interactables, navSpec, petSpots, type Interactable } from '../core/roomplan';
+import type { PetMemory } from '../core/types';
+import { PetCtl } from './petActor';
 import { PlayerCtl } from './actors';
+import { ResidentCtl } from './resident';
 import type { AvatarConfig, EnvId, WorkKind } from '../core/types';
 import { Avatar, Companion, buildChair, type Pose } from './avatar';
 import { buildDecor, type DecorObj } from './decor';
@@ -51,10 +54,18 @@ export interface WorldState {
   /** A focus phase is under way: the avatar belongs at the desk and the room keeps quiet. */
   locked: boolean;
   floorLampOn: boolean;
+  /** The librarian: what the clock says she is doing, how far her project has come. Null outside the library. */
+  resident: { activity: string; stage: number; talking: boolean } | null;
+  /** The wall's painted stars stay faintly visible once their story is known. */
+  remembered: boolean;
+  pet: PetMemory;
+  hour: number;
+  /** The record player is turning. */
+  recordOn: boolean;
   selfEmote?: { text: string; at: number };
 }
 
-export type CameraPreset = 'overview' | 'desk' | 'closeup' | 'window';
+export type CameraPreset = 'overview' | 'desk' | 'closeup' | 'window' | 'nook';
 export interface CameraPose {
   pos: [number, number, number];
   target: [number, number, number];
@@ -65,6 +76,7 @@ const PRESETS: Record<CameraPreset, CameraPose> = {
   desk: { pos: [5.0, 3.9, 6.6], target: [0.3, 1.15, -0.2] },
   closeup: { pos: [2.5, 2.25, 3.3], target: [0.4, 1.38, -0.2] },
   window: { pos: [3.2, 3.3, 5.2], target: [-1.6, 2.2, -4] },
+  nook: { pos: [12.6, 5.0, 6.6], target: [6.6, 1.1, -1.7] },
 };
 
 export interface WorldEvents {
@@ -74,6 +86,8 @@ export interface WorldEvents {
   onSecret?: (id: string) => void;
   /** Something usable was clicked ('menu'), or the avatar got there and did `action`. */
   onUse?: (id: string, action: string, at?: { x: number; y: number }) => void;
+  /** The companion settled somewhere, looked over new furniture, or was patted. */
+  onPet?: (e: { settle?: string; known?: string; pat?: string }) => void;
 }
 
 export class World {
@@ -109,6 +123,8 @@ export class World {
   private things: Interactable[] = [];
   private player = new PlayerCtl((id, action) => this.ev.onUse?.(id, action));
   private lastPointer = { x: 0, y: 0 };
+  private resident: ResidentCtl | null = null;
+  private pet = new PetCtl({ onSettle: (id) => this.ev.onPet?.({ settle: id }), onKnown: (key) => this.ev.onPet?.({ known: key }) });
 
   constructor(container: HTMLElement, private ev: WorldEvents = {}) {
     this.container = container;
@@ -144,7 +160,7 @@ export class World {
     this.controls.addEventListener('change', () => {
       // Keep the look-at point inside the room so panning cannot lose the scene.
       const tg = this.controls.target;
-      tg.x = Math.min(4, Math.max(-4, tg.x));
+      tg.x = Math.min(this.state?.env === 'library' ? 7.4 : 4, Math.max(-4, tg.x));
       tg.y = Math.min(3.6, Math.max(0.3, tg.y));
       tg.z = Math.min(3, Math.max(-4, tg.z));
     });
@@ -213,6 +229,15 @@ export class World {
     if (rebuild || prev!.timeOfDay !== next.timeOfDay) this.room!.setTime(next.timeOfDay);
     if (rebuild || prev!.lampOn !== next.lampOn || prev!.resting !== next.resting) this.room!.setLamp(next.lampOn && !next.resting);
     if (rebuild || prev!.calmVisuals !== next.calmVisuals) this.room!.setCalm(next.calmVisuals);
+    if (rebuild || prev!.remembered !== next.remembered) this.room!.setRemembered(next.remembered);
+    if (rebuild) {
+      this.resident?.dispose();
+      this.resident = null;
+      if (next.env === 'library') {
+        this.resident = new ResidentCtl();
+        this.scene.add(this.resident.root);
+      }
+    }
     if (rebuild || prev!.info !== next.info) this.room!.setInfo(next.info);
     if (rebuild || prev!.growth !== next.growth) this.room!.setGrowth(next.growth);
     this.room!.setClock(next.progress);
@@ -239,6 +264,15 @@ export class World {
       if (next.locked && !prev?.locked) this.player.sit(desk, next.reducedMotion || document.hidden);
       else if (next.resting && !prev?.resting && !this.player.seat) this.player.sit(desk, next.reducedMotion);
     }
+    if (this.resident && next.resident) {
+      if (this.nav && (rebuild || !prev || JSON.stringify(prev.slots) !== JSON.stringify(next.slots))) this.resident.setNav(this.nav);
+      // While you are focusing she stays where she is: nobody crosses the room in the corner of your eye.
+      const act = next.locked && next.resident.activity === 'rounds' ? 'restore' : next.resident.activity;
+      const fresh = rebuild || !prev?.resident;
+      if (fresh || !next.locked) this.resident.setActivity(act, fresh || next.reducedMotion || document.hidden);
+      this.resident.talk(next.resident.talking, { x: this.player.m.x, z: this.player.m.z });
+      this.room!.setNook(next.resident.stage, act === 'out');
+    }
     if (prev && next.pose === 'break' && prev.pose !== 'break' && this.player.atDesk && !next.reducedMotion && !document.hidden) this.player.standUp(true);
 
     if (rebuild || prev!.companion !== next.companion || prev!.companionAcc !== next.companionAcc) {
@@ -246,20 +280,20 @@ export class World {
       this.companion = null;
       if (next.companion && next.companion !== 'comp-none') {
         this.companion = new Companion(next.companion, next.companionAcc);
-        this.companion.root.position.copy(ANCHORS.companion);
-        this.companion.root.rotation.y = -0.5;
         this.companion.root.userData.action = 'companion';
         this.companion.root.userData.label = 'Your companion';
         this.scene.add(this.companion.root);
       }
+      this.pet.attach(this.companion);
     }
-    // A companion dozes off once you have been focusing for a while. It never asks for anything.
-    this.companion?.setMood(next.resting || (next.pose === 'focus' && next.focusMinutes >= 12) ? 'asleep' : 'awake');
 
     if (rebuild || JSON.stringify(prev!.slots) !== JSON.stringify(next.slots)) this.applyDecor(next.slots);
-    for (const d of this.decor.values()) d.obj.setOn?.(next.floorLampOn && !next.resting);
+    for (const d of this.decor.values()) {
+      d.obj.setOn?.(next.floorLampOn && !next.resting);
+      d.obj.setPlaying?.(next.recordOn);
+    }
     if (rebuild || prev!.guests !== next.guests) this.applyGuests(next.guests);
-    if (rebuild || prev!.hotspots !== next.hotspots || JSON.stringify(prev!.slots) !== JSON.stringify(next.slots)) this.buildHotspots(next.hotspots);
+    if (rebuild || prev!.hotspots !== next.hotspots || JSON.stringify(prev!.slots) !== JSON.stringify(next.slots) || (prev!.resident?.activity === 'out') !== (next.resident?.activity === 'out')) this.buildHotspots(next.hotspots);
     if (next.selfEmote && (!prev || prev.selfEmote?.at !== next.selfEmote.at)) this.showEmote('self', next.selfEmote.text);
   }
 
@@ -399,6 +433,7 @@ export class World {
     const seen = new Set<string>();
     const roots: THREE.Object3D[] = [this.room.root, this.avatarG];
     for (const d of this.decor.values()) if (String(d.obj.root.userData.action ?? '').startsWith('use:')) roots.push(d.obj.root);
+    if (this.resident?.present) roots.push(this.resident.root);
     for (const root of roots) root.traverse((o) => {
       const a = o.userData.action as string | undefined;
       if (!a || a.startsWith('secret:') || seen.has(a + o.uuid) || (o as THREE.InstancedMesh).isInstancedMesh) return;
@@ -431,11 +466,13 @@ export class World {
     this.things = interactables(s.env, s.slots);
     if (moved) this.player.snapHome();
     this.player.plan(this.nav, this.things);
+    this.pet.setRoom(this.nav, petSpots(s.env, s.slots), moved);
   }
 
   /** Walk to something and use it. With `snap`, be there at once (reduced motion). */
   use(id: string, action: string, at?: { approach: P; face: number }) {
     if (this.state?.locked) return;
+    if (id === 'nell' && this.resident?.present) at = this.resident.approach();
     this.player.use(id, action, !!this.state?.reducedMotion, at);
   }
 
@@ -455,6 +492,10 @@ export class World {
 
   playerState() {
     return this.player.state();
+  }
+
+  residentState() {
+    return this.resident?.state() ?? null;
   }
 
   private pick(cx: number, cy: number): { action: string; label: string; point?: THREE.Vector3 } | null {
@@ -480,9 +521,15 @@ export class World {
 
   private activate(action: string) {
     if (action === 'companion') {
-      this.companion?.hop(this.t);
-      this.companionClicks++;
-      if (this.companionClicks === 5) this.ev.onSecret?.('companion-pats');
+      // It is its own animal: sometimes it wants the fuss, sometimes it has other things on.
+      const r = this.companion?.walks ? this.pet.pat() : 'purr';
+      if (r === 'purr') {
+        if (!this.companion?.walks) this.companion?.hop(this.t);
+        this.companionClicks++;
+        if (this.companionClicks === 5) this.ev.onSecret?.('companion-pats');
+      }
+      if (!this.state?.locked) this.showEmote('pet', r === 'purr' ? '♥' : r === 'sleepy' ? 'z z' : '…');
+      this.ev.onPet?.({ pat: r });
       return;
     }
     if (action.startsWith('secret:')) return void this.ev.onSecret?.(action.slice(7));
@@ -492,7 +539,11 @@ export class World {
 
   celebrate() {
     this.avatar?.celebrate(this.t);
-    this.companion?.hop(this.t);
+    if (this.pet.state().action !== 'nap') this.companion?.hop(this.t);
+  }
+
+  petState() {
+    return this.pet.state();
   }
 
   // ---------------------------------------------------------------- camera
@@ -584,6 +635,12 @@ export class World {
       this.avatar.root.rotation.y = this.player.m.yaw;
     }
     this.avatar?.update(this.t, dt, reduced);
+    this.resident?.update(this.t, dt, reduced);
+    if (this.companion && s) {
+      this.pet.update(this.t, dt, { mem: s.pet, hour: s.hour, locked: s.locked, calm: s.calmVisuals || reduced, resting: s.resting, taken: this.player.seat?.id ?? null, player: { x: this.player.m.x, z: this.player.m.z }, focusMinutes: s.focusMinutes });
+      this.companion.root.position.set(this.pet.m.x, this.pet.y, this.pet.m.z);
+      this.companion.root.rotation.y = this.pet.m.yaw;
+    }
     this.companion?.update(this.t, dt, reduced);
     for (const g of this.guests.values()) g.avatar.update(this.t, dt, reduced);
     const progress = s?.progress ?? 0;
@@ -623,6 +680,7 @@ export class World {
     for (const el of Array.from(this.labelLayer.querySelectorAll<HTMLElement>('.world-emote'))) {
       const key = el.dataset.key!;
       if (key === 'self') wp.set(this.player.m.x, 0, this.player.m.z);
+      else if (key === 'pet') wp.set(this.pet.m.x, this.pet.y - 1.75, this.pet.m.z);
       else {
         const holder = this.guestG.getObjectByName(key);
         if (!holder) continue;

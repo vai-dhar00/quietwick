@@ -1,6 +1,9 @@
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { audio } from './audio/engine';
-import { addTask, awardSecret, capsuleReady, finishOnboarding, noteDiscovery, rememberRoom, restoreCorner, setAudio, setAvatar, setPrefs, takeHint } from './core/actions';
+import { addTask, awardSecret, capsuleReady, finishOnboarding, noteClue, noteDiscovery, rememberRoom, restoreCorner, savePet, setAudio, setAvatar, setPrefs, solveSmallFlame, takeHint } from './core/actions';
+import { KEEPSAKES, NELL_ID } from './core/nell';
+import { settle } from './core/pet';
+import { TalkPanel, activityNow, atlasCard, closedCard, deskCard, stageNow } from './ui/Talk';
 import { backupDue } from './core/backup';
 import { ENVS, ENV_BY_ID, HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES } from './core/catalog';
 import { levelFromXp, wallet } from './core/economy';
@@ -11,7 +14,7 @@ import { useSlices, type Slices } from './core/store';
 import type { AvatarConfig } from './core/types';
 import { MIN, dayKey, fmtClock, fmtDuration } from './core/util';
 import { studyRoom, type PresenceCard } from './social/room';
-import { BackupCard, BreakOverCard, Notebook, resumeStudy } from './ui/Extras';
+import { BackupCard, BreakOverCard, Notebook, RewardFx, resumeStudy } from './ui/Extras';
 import { FocusHud, FocusPanel, ReviewDialog, SummaryCard } from './ui/Focus';
 import { AudioPanel, CapsulesPanel, RoomsPanel, SettingsPanel, useRoom } from './ui/Panels';
 import { DISCOVERIES, NotesPanel } from './ui/Notes';
@@ -95,6 +98,7 @@ function WorldHost({ state, onReady, onFail, shift }: { state: WorldState; onRea
         onLost: (r) => onFail(r),
         onSecret: (id) => window.dispatchEvent(new CustomEvent('qw-secret', { detail: id })),
         onUse: (id, action, at) => window.dispatchEvent(new CustomEvent('qw-use', { detail: { id, action, at } })),
+        onPet: (e) => window.dispatchEvent(new CustomEvent('qw-pet', { detail: e })),
       });
       world.current = w;
       (window as unknown as { __qwWorld?: World }).__qwWorld = w;
@@ -297,6 +301,8 @@ export default function App() {
   const [audible, setAudible] = useState(false);
   const [welcome, setWelcome] = useState(true);
   const [menu, setMenu] = useState<{ it: Interactable; x: number; y: number } | null>(null);
+  /** She has walked over to look at the wall; she goes back when the conversation ends. */
+  const [nellAt, setNellAt] = useState<string | null>(null);
   const [vw, setVw] = useState(() => window.innerWidth);
   useEffect(() => {
     const on = () => setVw(window.innerWidth);
@@ -336,6 +342,7 @@ export default function App() {
   const worldRef = useRef<World | null>(null);
   worldRef.current = world;
   useEffect(() => {
+    const reward = (coins: number) => coins > 0 && window.dispatchEvent(new CustomEvent('qw-reward', { detail: { coins } }));
     const announce = (e: Extract<SessionEvent, { grants: unknown }>) => {
       for (const g of e.grants) ui.toast(`${g.label}  +${g.coins}`, { tone: 'good', glyph: g.key.startsWith('ach:') ? '🏆' : '◆' });
       if (e.leveledTo) {
@@ -351,11 +358,13 @@ export default function App() {
           audio.cue('complete');
           worldRef.current?.celebrate();
           if (e.type === 'completed') notify('Session complete', `${fmtDuration(e.record.focusMs)} of focus · +${e.record.coins} coins`);
+          reward(e.record.coins + e.grants.reduce((a, g) => a + g.coins, 0));
           announce(e);
           if (e.record.coins > 0 && takeHint('shop')) ui.toast('Coins buy things for your room — lamps, plants, a companion.', { glyph: '🪴', ms: 9000, action: { label: 'See the shop', run: () => ui.open('sanctuary', 'shop') } });
           break;
         case 'grants':
           audio.cue('coin');
+          reward(e.grants.reduce((a, g) => a + g.coins, 0));
           announce(e);
           break;
         case 'started':
@@ -502,6 +511,8 @@ export default function App() {
   const cornerAway = !!s.main.corner && (s.main.corner.env !== p.env || JSON.stringify(s.main.corner.camera) !== JSON.stringify(p.camera[p.env]) || JSON.stringify(s.main.corner.layers) !== JSON.stringify(Object.fromEntries(Object.entries(s.main.audio.layers).filter(([, v]) => v > 0.001))));
   const showHot = !locked && !u.panel && s.main.onboarded && !s.active.summaryId && !u.rest;
 
+  const nellActivity = activityNow(NELL_ID, now);
+  const nellStageNow = stageNow(s, now);
   const worldState: WorldState = useMemo(
     () => ({
       env: p.env,
@@ -527,9 +538,14 @@ export default function App() {
       resting: u.rest,
       locked,
       floorLampOn: p.floorLampOn,
+      resident: p.env === 'library' ? { activity: nellAt ?? nellActivity, stage: nellStageNow, talking: u.talk === NELL_ID } : null,
+      remembered: !!s.main.lore.solvedAt,
+      pet: s.main.pet,
+      hour: new Date(now).getHours(),
+      recordOn: audible && !s.main.audio.muted && (s.main.audio.layers.vinyl ?? 0) > 0.001,
       selfEmote,
     }),
-    [p.env, s.main.layout, p.quality, tod, reduced, s.main.avatar, p.companion, p.companionAcc, p.lampOn, pose, session?.kind, progress === null ? null : Math.round(progress * 200), focusMin, info, growth, guests, focusing, session?.status, showHot, selfEmote, p.calmVisuals, u.rest, locked, p.floorLampOn],
+    [p.env, s.main.layout, p.quality, tod, reduced, s.main.avatar, p.companion, p.companionAcc, p.lampOn, pose, session?.kind, progress === null ? null : Math.round(progress * 200), focusMin, info, growth, guests, focusing, session?.status, showHot, selfEmote, p.calmVisuals, u.rest, locked, p.floorLampOn, nellAt, nellActivity, nellStageNow, u.talk, s.main.lore.solvedAt, s.main.pet, new Date(now).getHours(), audible, s.main.audio.muted, s.main.audio.layers.vinyl],
   );
 
   // ---- using things in the room
@@ -541,8 +557,51 @@ export default function App() {
     const c = live.current;
     if (action === 'browse') ui.read(bookCard());
     else if (action === 'look') ui.read(windowCard(c.s.main.prefs.env, c.tod));
-    else if (action === 'talk') ui.talk(id);
+    else if (action === 'talk') {
+      const shut = closedCard(id, c.s, Date.now());
+      if (shut) ui.read(shut);
+      else ui.talk(id);
+    }
   };
+  const talkTo = (id: string) => {
+    const c = live.current;
+    if (c.locked) return;
+    const shut = closedCard(id, c.s, Date.now());
+    if (shut) return ui.read(shut);
+    if (c.use3d && worldRef.current) {
+      if (ui.get().panel) ui.close();
+      worldRef.current.use(id, 'talk');
+    } else ui.talk(id);
+  };
+  /** Things a conversation changes in the world. */
+  const onTalkEffect = (e: string) => {
+    if (e.startsWith('clue:')) {
+      if (noteClue(e.slice(5)) && e === 'clue:plate') ui.toast('A loose thread. It is in your field notes.', { glyph: '🧵', ms: 7000 });
+    } else if (e === 'lamp:off') {
+      setPrefs({ lampOn: false });
+      noteDiscovery('wall-stars');
+    } else if (e === 'go:wall') setNellAt('wall');
+    else if (e === 'solve') {
+      if (solveSmallFlame()) {
+        audio.cue('coin');
+        window.dispatchEvent(new CustomEvent('qw-reward', { detail: { coins: 40, label: 'The Small Flame' } }));
+        ui.toast('The Small Flame is back in the atlas. Your sky has a name for those fourteen stars now.', { tone: 'good', glyph: '🕯', ms: 12000, action: { label: 'Field notes', run: () => ui.open('notes') } });
+      }
+    } else if (e.startsWith('keepsake:')) ui.toast(`Nell gave you something. ${KEEPSAKES[e.slice(9)] ?? ''}`, { glyph: '🔖', ms: 9000, action: { label: 'Field notes', run: () => ui.open('notes') } });
+  };
+  useEffect(() => {
+    if (!u.talk) setNellAt(null);
+  }, [u.talk]);
+  useEffect(() => {
+    const onPet = (e: Event) => {
+      const d = (e as CustomEvent<{ settle?: string; known?: string; pat?: string }>).detail;
+      if (d.settle) savePet((m) => settle(m, d.settle!));
+      if (d.known) savePet((m) => (m.known.includes(d.known!) ? m : { ...m, known: [...m.known, d.known!].slice(-24) }));
+      if (d.pat === 'purr') savePet((m) => ({ ...m, pats: m.pats + 1 }));
+    };
+    window.addEventListener('qw-pet', onPet);
+    return () => window.removeEventListener('qw-pet', onPet);
+  }, []);
   const chooseAction = (it: Interactable, a: RoomAction) => {
     setMenu(null);
     const c = live.current;
@@ -560,6 +619,9 @@ export default function App() {
       const c = live.current;
       if (d.action !== 'menu') return performUse(d.id, d.action);
       if (c.locked) return;
+      if (d.id === NELL_ID) return talkTo(d.id);
+      if (d.id === 'nell-desk') return ui.read(deskCard(c.s, Date.now()));
+      if (d.id === 'atlas') return ui.read(atlasCard());
       const it = c.things.find((x) => x.id === d.id);
       if (!it) return;
       const acts = actionsFor(it, c.s, worldRef.current?.playerState().seat ?? null);
@@ -673,6 +735,7 @@ export default function App() {
         return ui.park(!ui.get().park);
       }
       if (['1', '2', '3', '4'].includes(k)) return worldRef.current?.preset((['overview', 'desk', 'closeup', 'window'] as CameraPreset[])[Number(k) - 1]);
+      if (k === '5' && getStoreMain().prefs.env === 'library') return worldRef.current?.preset('nook');
       const quiet = !!act && act.phase === 'focus';
       const map: Record<string, PanelId> = { f: 'focus', t: 'tasks', g: 'progress', b: 'sanctuary', k: 'sky', r: 'rooms', s: 'audio', n: 'notes', l: 'room' };
       const target = map[k];
@@ -758,8 +821,8 @@ export default function App() {
 
       {use3d && !locked && s.main.onboarded && !showWelcome && !u.rest && (
         <nav className="cams" aria-label="Camera views">
-          {(['overview', 'desk', 'closeup', 'window'] as CameraPreset[]).map((c, i) => (
-            <button key={c} onClick={() => world?.preset(c)} title={`${['Whole room', 'Desk', 'Close-up', 'Window'][i]} (${i + 1})`} aria-label={`Camera: ${['whole room', 'desk', 'close-up', 'window'][i]}`}>
+          {(['overview', 'desk', 'closeup', 'window', 'nook'] as CameraPreset[]).filter((c) => c !== 'nook' || p.env === 'library').map((c, i) => (
+            <button key={c} onClick={() => world?.preset(c)} title={`${['Whole room', 'Desk', 'Close-up', 'Window', 'Nell’s nook'][i]} (${i + 1})`} aria-label={`Camera: ${['whole room', 'desk', 'close-up', 'window', 'the nook'][i]}`} data-testid={`cam-${c}`}>
               {i + 1}
             </button>
           ))}
@@ -821,7 +884,9 @@ export default function App() {
       {u.panel === 'room' && !locked && <RoomSheet s={s} can3d={use3d} seatedOn={world?.playerState().seat ?? null} onAct={chooseAction} />}
       {menu && !locked && <ObjectMenu title={menu.it.label} x={menu.x} y={menu.y} actions={actionsFor(menu.it, s, world?.playerState().seat ?? null)} onPick={(a) => chooseAction(menu.it, a)} onClose={() => setMenu(null)} />}
       {u.read && !locked && <ReadCardView card={u.read} onClose={() => ui.read(null)} />}
+      {u.talk && !locked && <TalkPanel key={u.talk} id={u.talk} onEffect={onTalkEffect} onClose={() => ui.talk(null)} />}
 
+      <RewardFx reduced={reduced} />
       <Toasts />
     </div>
   );

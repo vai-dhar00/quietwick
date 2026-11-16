@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { buy, deleteLayout, forgetCorner, goTo, loadLayout, placeDecor, saveCorner, saveLayout, setAvatar, setCompanion, setTheme } from '../core/actions';
 import { ENV_BY_ID } from '../core/catalog';
+import { ITEM_USE } from '../core/roomplan';
 import { LAYERS } from '../audio/engine';
 import { ENVS, HAIR_COLORS, ITEMS, ITEM_BY_ID, OUTFIT_COLORS, SKIN_TONES, SLOT_LABEL, type Item, type ItemCategory, type SlotId } from '../core/catalog';
 import { levelFromXp, ownedItems, wallet, xpForLevel } from '../core/economy';
@@ -23,6 +24,7 @@ function ItemCard({ item, owned, coins, level, equipped, onEquip, small }: { ite
         <strong>{item.name}</strong>
         {!small && item.blurb && <span className="hint">{item.blurb}</span>}
         {item.slot && !small && <span className="hint">Goes on: {SLOT_LABEL[item.slot].toLowerCase()}</span>}
+        {!small && ITEM_USE[item.id]?.caps.length ? <span className="tag use" data-testid="usable">Usable</span> : null}
       </div>
       {owned ? (
         onEquip ? (

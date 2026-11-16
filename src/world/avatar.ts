@@ -664,6 +664,7 @@ export function buildChair(color = '#8a5a3c'): THREE.Group {
 // ------------------------------------------------------------------ companions
 
 export type CompanionMood = 'awake' | 'asleep';
+export type CompanionAct = 'idle' | 'walk' | 'groom' | 'watch' | 'sniff';
 
 export class Companion {
   root = new THREE.Group();
@@ -677,6 +678,8 @@ export class Companion {
   private sleepAmt = 0;
   private zzz: THREE.Sprite | null = null;
   private kind: string;
+  private act: CompanionAct = 'idle';
+  private awayUntil = 0;
 
   constructor(kind: string, acc: string) {
     this.kind = kind;
@@ -690,6 +693,20 @@ export class Companion {
 
   hop(now: number) {
     this.hopUntil = now + 1.8;
+  }
+
+  setAct(a: CompanionAct) {
+    this.act = a;
+  }
+
+  /** Pointedly looking somewhere else. */
+  lookAway(now: number) {
+    this.awayUntil = now + 1.8;
+  }
+
+  /** Four-legged companions get about; the others keep their post. */
+  get walks() {
+    return this.kind === 'comp-cat' || this.kind === 'comp-fox';
   }
 
   private build(acc: string) {
@@ -846,6 +863,30 @@ export class Companion {
       const p = 1 - (this.hopUntil - t) / 1.8;
       y = Math.abs(Math.sin(p * Math.PI * 4)) * 0.22 * (1 - p);
     }
+    let roll = 0;
+    if (sl < 0.3) {
+      if (this.act === 'walk') {
+        y += Math.abs(Math.sin(t * 11)) * 0.045 * (reduced ? 0.4 : 1);
+        roll = Math.sin(t * 11) * 0.06 * k;
+        this.headG.rotation.y *= 0.3;
+      } else if (this.act === 'groom') {
+        this.headG.rotation.x = 0.5 + Math.sin(t * 5) * 0.2 * k;
+        this.headG.rotation.y = 0.55;
+      } else if (this.act === 'sniff') {
+        this.headG.rotation.x = 0.35 + Math.sin(t * 9) * 0.08 * k;
+        this.headG.rotation.y = Math.sin(t * 1.3) * 0.25;
+      } else if (this.act === 'watch') {
+        this.headG.rotation.x = -0.16;
+        this.headG.rotation.y = Math.sin(t * 0.2) * 0.12 * k;
+        this.headG.rotation.z = 0;
+      }
+      if (t < this.awayUntil) {
+        this.headG.rotation.y = 1.15;
+        this.headG.rotation.x = -0.12;
+        if (this.tail) this.tail.rotation.z = Math.sin(t * 9) * 0.5;
+      }
+    }
+    this.bodyG.rotation.z += (roll - this.bodyG.rotation.z) * Math.min(1, dt * 10);
     this.bodyG.position.y = y;
   }
 }

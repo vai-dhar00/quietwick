@@ -363,3 +363,28 @@ button.brand:hover { background: var(--card); }
 .read-card .row { margin-top: 4px; justify-content: flex-end; }
 .room-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .room-list li { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: var(--card); }
+.talk { position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); width: min(520px, calc(100vw - 28px)); max-height: calc(100vh - 200px); overflow-y: auto; z-index: 31; display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border: 1px solid rgba(245, 208, 138, 0.3); border-radius: var(--radius); background: var(--panel-solid); box-shadow: var(--shadow); animation: lift 0.25s var(--ease); }
+.talk-lines { display: flex; flex-direction: column; gap: 8px; }
+.talk-lines p { font-family: var(--display); font-size: 17px; line-height: 1.45; }
+.talk-lines p.narr { font-style: italic; color: var(--muted); font-size: 15.5px; }
+.talk-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.talk-opts .btn { justify-content: flex-start; text-align: left; white-space: normal; height: auto; min-height: 34px; padding-top: 6px; padding-bottom: 6px; }
+
+/* ---------------------------------------------------------------- V3: coins that land */
+.reward-layer { position: absolute; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
+.fly-x { position: absolute; width: 0; height: 0; opacity: 0; animation: fly-x 0.95s cubic-bezier(0.45, 0, 0.75, 1) both; }
+.fly-y { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c4, #f5b94e 55%, #c98524); box-shadow: 0 0 12px rgba(255, 208, 138, 0.7), inset 0 0 0 2px rgba(255, 244, 210, 0.55); animation: fly-y 0.95s cubic-bezier(0.3, -0.65, 0.7, 1) both; }
+@keyframes fly-x { 0% { opacity: 0; transform: translateX(0) scale(0.4); } 12% { opacity: 1; transform: translateX(0) scale(1.15); } 85% { opacity: 1; } 100% { opacity: 0; transform: translateX(var(--dx)) scale(0.7); } }
+@keyframes fly-y { 0% { transform: translateY(0); } 100% { transform: translateY(var(--dy)); } }
+.reward-amount { position: absolute; transform: translate(-50%, -50%); font-family: var(--display); font-size: 30px; font-weight: 600; color: var(--amber-2); text-shadow: 0 2px 14px rgba(10, 6, 16, 0.8), 0 0 18px rgba(245, 169, 78, 0.5); animation: amount 1.9s var(--ease) both; white-space: nowrap; }
+.reward-amount em { font-style: normal; font-size: 15px; font-family: var(--ui); font-weight: 700; color: var(--text); opacity: 0.85; }
+.reward-amount.still { font-size: 18px; animation: amount-still 2.1s ease both; }
+@keyframes amount { 0% { opacity: 0; transform: translate(-50%, -30%) scale(0.7); } 14% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); } 70% { opacity: 1; transform: translate(-50%, -70%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -120%) scale(0.96); } }
+@keyframes amount-still { 0% { opacity: 0; } 15% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+.pill.coin.bump { animation: bump 0.9s var(--ease); }
+@keyframes bump { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 208, 138, 0); } 30% { transform: scale(1.14); box-shadow: 0 0 22px 4px rgba(255, 208, 138, 0.55); } 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 208, 138, 0); } }
+.tag.use { align-self: flex-start; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #2a1a0c; background: var(--amber-2); }
+.sky-head .row[role='group'] { margin-top: 8px; pointer-events: auto; }
+.sky-head p b { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .fly-x, .fly-y { animation: none; display: none; } }
+.notes li.nudge { border-left: 3px solid var(--amber); }

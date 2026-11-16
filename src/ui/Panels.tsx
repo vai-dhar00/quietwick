@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { LAYERS, PRESETS, audio } from '../audio/engine';
 import { COMFORT_PRESETS, capsuleReady, deleteCapsule, openCapsule, resetComfort, sealCapsule, setAudio, setFavoriteMix, setLayer, setPrefs, setTimer } from '../core/actions';
 import { ENV_BY_ID } from '../core/catalog';
+import { ownedItems } from '../core/economy';
 import { getStore, type Slices } from '../core/store';
 import { addDays, dayKey, sanitizeText } from '../core/util';
 import { EMOTES, MAX_ROOM, inviteLink, newInvite, parseInvite, studyRoom } from '../social/room';
@@ -80,7 +81,7 @@ export function AudioPanel({ s }: { s: Slices }) {
       <details className="more" open={others || undefined} data-testid="more-sounds">
         <summary>More sounds — the full mixer ({LAYERS.length} layers)</summary>
         <ul className="mixer">
-          {LAYERS.map((l) => {
+          {LAYERS.filter((l) => l.id !== 'vinyl' || ownedItems(s.main).has('decor-recordplayer')).map((l) => {
             const v = a.layers[l.id] ?? 0;
             return (
               <li key={l.id} className={v > 0.001 ? 'on' : ''}>

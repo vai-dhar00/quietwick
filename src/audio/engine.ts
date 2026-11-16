@@ -27,6 +27,7 @@ export const LAYERS: LayerDef[] = [
   { id: 'white', name: 'White noise', hint: 'Even hiss', glyph: '◻' },
   { id: 'brown', name: 'Brown noise', hint: 'Deep and soft', glyph: '◼' },
   { id: 'music', name: 'Music', hint: 'Generative slow chords', glyph: '🎹' },
+  { id: 'vinyl', name: 'Record player', hint: 'Crackle and a slow, slightly warped tune', glyph: '💿' },
 ];
 
 export const PRESETS: { name: string; layers: Record<string, number> }[] = [
@@ -431,6 +432,21 @@ class AudioEngine {
         };
         const iv = setInterval(() => this.ctx?.state === 'running' && clack(), 1150);
         stops.push(() => clearInterval(iv));
+        break;
+      }
+      case 'vinyl': {
+        // A record that has been played a great many times: surface crackle and a slow music-box tune.
+        stops.push(this.every(0.04, 0.35, () => this.burst(out, { type: 'highpass', freq: 3800, q: 0.7, dur: 0.012, peak: 0.05 + Math.random() * 0.07, attack: 0.001 })));
+        const scale = [392, 440, 523.25, 587.33, 659.25, 783.99, 880];
+        let step = 0;
+        stops.push(
+          this.every(1.3, 2.1, () => {
+            step = (step + [1, 2, -1, 3, -2][Math.floor(Math.random() * 5)] + scale.length) % scale.length;
+            const f = scale[step] * 0.5;
+            this.tone(out, f, 2.6, 0.09, 'triangle', 0, f * 0.994);
+            if (Math.random() < 0.4) this.tone(out, f * 1.5, 2.2, 0.05, 'sine', 0.12);
+          }),
+        );
         break;
       }
       case 'pages':

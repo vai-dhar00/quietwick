@@ -173,6 +173,11 @@ export class PlayerCtl {
     this.avatar?.setStance('sit', { oy: d.seat.y, lounge: d.seat.lounge, desk: true }, true);
   }
 
+  /** Do something with the hands, for a while or until told otherwise. */
+  perform(a: Act, forSeconds = 0) {
+    this.setAct(a, forSeconds);
+  }
+
   private setAct(a: Act, forSeconds = 0) {
     this.act = a;
     this.actUntil = forSeconds ? this.t + forSeconds : 0;
@@ -240,16 +245,16 @@ export class PlayerCtl {
   }
 
   /** Walk up to something and do `action` there. */
-  use(id: string, action: string, snap = false, at?: { approach: P; face: number }) {
+  use(id: string, action: string, snap = false, at?: { approach: P; face: number }, actAs?: Act) {
     const it = this.things.find((t) => t.id === id);
     const where = at ?? it;
     if (!where) return;
     if (action === 'sit' && it) return this.sit(it, snap);
-    const act: Act = action === 'browse' ? 'read' : action === 'look' ? 'look' : action === 'talk' ? 'talk' : 'none';
+    const act: Act = actAs ?? (action === 'browse' ? 'read' : action === 'look' ? 'look' : action === 'talk' ? 'talk' : 'none');
     const arrive = () => {
       this.errand = false;
       this.m.yaw = where.face;
-      this.setAct(act, act === 'none' ? 0 : action === 'talk' ? 0 : 40);
+      this.setAct(act, act === 'none' || actAs ? 0 : action === 'talk' ? 0 : 40);
       this.onArrive(id, action);
     };
     if (snap || !this.nav) {

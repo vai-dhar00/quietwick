@@ -1,4 +1,9 @@
+import { useState } from 'react';
+import { askHint } from '../core/actions';
 import { ENV_BY_ID } from '../core/catalog';
+import { clues, hint, threads } from '../core/lore';
+import { KEEPSAKES, NELL_ID, nellStage } from '../core/nell';
+import { normMemory } from '../core/resident';
 import { taskActualMs, validSessions } from '../core/stats';
 import type { Slices } from '../core/store';
 import type { EnvId } from '../core/types';
@@ -10,6 +15,7 @@ export const DISCOVERIES: Record<string, { title: string; text: string; where: s
   'companion-pats': { title: 'A well-loved companion', text: 'Five pats in a row. Your companion has decided you are acceptable.', where: 'At your feet' },
   'wall-stars': { title: 'The wall remembers', text: 'With the lamp out, a sky someone once painted on the wall shows through the paint — a small flame, drawn in stars.', where: 'Any room, in the dark' },
   book: { title: 'On the Keeping of Small Flames', text: 'A red book with gold bands. A pressed clover marks page 47, where one line is underlined: “A wick does not burn brighter for being watched.”', where: 'The Midnight Library' },
+  'small-flame': { title: 'The Small Flame', text: 'Plate XIV of the keeper’s atlas. Ada Harrowgate painted it on the reading-room wall, one star for everyone who finished what they came here to do, and cut the page from her own atlas so nobody could look it up instead of looking up. Her granddaughter painted over it at nineteen without knowing. There is a fifteenth mark: a ring, with no star in it.', where: 'The wall, the sky, and a conversation' },
   photo: { title: 'The summer photograph', text: 'A faded photograph of this cabin in summer. Count the windows: the picture has one more than the room does.', where: 'The Mountain Cabin' },
 };
 
@@ -30,6 +36,12 @@ export function NotesPanel({ s }: { s: Slices }) {
     .filter((t) => t.done && (actual.get(t.id) ?? 0) >= HOUR)
     .sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
     .slice(0, 12);
+  const nell = normMemory(s.main.residents[NELL_ID]);
+  const cl = clues(s.main, valid.length);
+  const loose = threads(s.main, valid.length);
+  const [nudge, setNudge] = useState<string | null>(null);
+  const stage = nellStage(nell, Date.now(), s.main.lore.solvedAt);
+  const ATLAS = ['pressing the pages of a water-damaged star atlas flat', 'cleaning the plates of the atlas, and reading someone’s margin notes', 're-sewing the atlas’s binding', 'waiting for the atlas to come out of the press', 'drawing plate XIV back in, in pencil', 'finished with the atlas; it stands open at plate XIV'];
   return (
     <Sheet title="Wick’s field notes" kicker="A small journal of this place" onClose={ui.close}>
       <p className="hint">Not a checklist. Nothing here earns anything, nothing expires, and it is fine to never fill it in.</p>
@@ -59,6 +71,50 @@ export function NotesPanel({ s }: { s: Slices }) {
           ))}
           <li className="note-blank">Some pages are still blank.</li>
         </ul>
+      )}
+
+      {nell.met && (
+        <>
+          <h4 className="sect">People here</h4>
+          <ul className="notes">
+            <li data-testid="note-nell">
+              <strong>Nell Harrowgate</strong>
+              <span>Keeps the books in the nook at the east end of the library. Over-steeps her tea. Is currently {ATLAS[stage]}.</span>
+              <span className="hint">
+                Met {new Date(nell.met).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })} · spoken {nell.talks} time{nell.talks === 1 ? '' : 's'}
+              </span>
+              {nell.facts.keepsake && KEEPSAKES[nell.facts.keepsake] && <span data-testid="note-keepsake">She gave me: {KEEPSAKES[nell.facts.keepsake].charAt(0).toLowerCase() + KEEPSAKES[nell.facts.keepsake].slice(1)}</span>}
+            </li>
+          </ul>
+        </>
+      )}
+
+      {(loose.length > 0 || nudge) && !cl.solved && (
+        <>
+          <h4 className="sect">Loose threads</h4>
+          <ul className="notes" data-testid="threads">
+            {loose.map((t, i) => (
+              <li key={i}>
+                <span>{t}</span>
+              </li>
+            ))}
+            {nudge && (
+              <li className="nudge" data-testid="nudge">
+                <span>{nudge}</span>
+              </li>
+            )}
+          </ul>
+          <button
+            className="btn small ghost"
+            data-testid="nudge-btn"
+            onClick={() => {
+              setNudge(hint(s.main, valid.length, !!nell.met));
+              askHint();
+            }}
+          >
+            {nudge ? 'Say it more plainly' : 'I’m stuck — a nudge, please'}
+          </button>
+        </>
       )}
 
       <h4 className="sect">Things I’ve made</h4>

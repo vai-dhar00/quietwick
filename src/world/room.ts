@@ -3,7 +3,9 @@
 // room visibly grows with completed sessions).
 
 import * as THREE from 'three';
+import { FLAME, FLAME_RING } from '../core/lore';
 import type { EnvId } from '../core/types';
+import { buildNook, type Nook } from './nook';
 import { buildWickCandle } from './decor';
 import { at, box, canvasTexture, cone, cyl, disc, dome, gradientTexture, group, interactive, mat, noShadow, ownMat, plane, rot, scl, shade, sphere, torus } from './kit';
 
@@ -161,6 +163,8 @@ export class Room {
   private particleScale = 1;
   private particles: THREE.Object3D[] = [];
   private wallStars!: THREE.MeshStandardMaterial;
+  private nook: Nook | null = null;
+  private remembered = false;
   private win = { x0: -3.1, x1: 0.1, y0: 1.25, y1: 3.55 };
   private info: RoomInfo | null = null;
 
@@ -266,7 +270,7 @@ export class Room {
   private applyLamp() {
     this.lamp.intensity = this.lampOn ? 1.5 + 1.3 * this.warmScale : 0;
     // A discovery, not a feature: with the lamp out, a sky someone painted on the wall shows itself.
-    if (this.wallStars) this.wallStars.emissiveIntensity = this.lampOn ? 0 : 2.2;
+    if (this.wallStars) this.wallStars.emissiveIntensity = this.lampOn ? (this.remembered ? 0.5 : 0) : 2.2;
     this.lampShade.emissiveIntensity = this.lampOn ? 1.5 : 0.05;
   }
 
@@ -478,12 +482,15 @@ export class Room {
 
     // Painted-over stars on the back wall: the same colour as the wall until the lamp goes out.
     this.wallStars = ownMat(p.wall, { emissive: '#cfe6ff', emissiveIntensity: 0 });
-    const flame: [number, number][] = [[0, 0.62], [0.13, 0.42], [0.2, 0.2], [0.14, 0], [0, -0.1], [-0.14, 0], [-0.2, 0.2], [-0.13, 0.42], [0, -0.28], [0, -0.46], [-0.16, -0.46], [0.16, -0.46], [-0.16, -0.72], [0.16, -0.72]];
-    for (const [sx, sy] of flame) {
+    for (const [sx, sy] of FLAME) {
       const st = sphere(0.022, this.wallStars, 8, 6);
       st.castShadow = false;
       r.add(at(st, 1.75 + sx * 1.5, 3.42 + sy * 0.62, ROOM.z0 + 0.012));
     }
+    // The fifteenth mark: a ring with no star in it, at the wick.
+    const ring = torus(0.03, 0.006, this.wallStars, Math.PI * 2, 14);
+    ring.castShadow = false;
+    r.add(at(ring, 1.75 + FLAME_RING[0] * 1.5, 3.42 + FLAME_RING[1] * 0.62, ROOM.z0 + 0.012));
     for (let i = 0; i < 16; i++) {
       const st = sphere(0.014, this.wallStars, 6, 5);
       st.castShadow = false;
@@ -714,7 +721,23 @@ export class Room {
     noShadow(out);
     r.add(out);
 
-    this.addRain(-7, 7, -7.6, -4.5);
+    this.addRain(-7, 9.5, -7.6, -4.5);
+
+    // Nell's nook, at the east end.
+    this.nook = buildNook(p, ROOM.h, (c, i, d, x, y, z) => void this.addWarm(c, i, d, x, y, z));
+    r.add(this.nook.root);
+    r.add(at(box(3.6, 0.5, 4.2, mat('#26352f')), 9.3, -0.27, -6.55));
+  }
+
+  /** The state of the librarian's corner: how far the atlas has come, and whether she is out. */
+  setNook(stage: number, out: boolean) {
+    this.nook?.set(stage, out);
+  }
+
+  /** Once the wall's secret is known, the stars never quite go back under the paint. */
+  setRemembered(on: boolean) {
+    this.remembered = on;
+    this.applyLamp();
   }
 
   private addRain(x0: number, x1: number, z0: number, z1: number) {
@@ -1087,6 +1110,7 @@ export class Room {
     }
     if (this.info?.capsuleReady) this.jarGlow.emissiveIntensity = 1.4 + Math.sin(t * 2.2) * 0.6;
     for (const u of this.updaters) u(t, dt, reduced);
+    this.nook?.update(t);
   }
 
   dispose() {

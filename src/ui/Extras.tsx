@@ -170,3 +170,62 @@ export function BackupCard({ s }: { s: Slices }) {
     </div>
   );
 }
+
+// ---------------------------------------------------------------- coins, landing
+
+interface Burst {
+  id: number;
+  coins: number;
+  label?: string;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+}
+
+/**
+ * A short celebration when coins are really earned. It listens for an event
+ * that only the moment of earning sends, so reloads, other tabs catching up
+ * and restored backups never replay it. The balance itself is not touched here.
+ */
+export function RewardFx({ reduced }: { reduced: boolean }) {
+  const [bursts, setBursts] = useState<Burst[]>([]);
+  const seq = useRef(1);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ coins: number; label?: string }>).detail;
+      if (!d || !(d.coins > 0)) return;
+      const pill = document.querySelector<HTMLElement>('[data-testid=coins]');
+      const r = pill?.getBoundingClientRect();
+      const to = r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: window.innerWidth - 120, y: 30 };
+      const from = { x: window.innerWidth / 2, y: window.innerHeight * 0.56 };
+      const b: Burst = { id: seq.current++, coins: d.coins, label: d.label, from, to };
+      setBursts((cur) => [...cur.slice(-2), b]);
+      pill?.classList.remove('bump');
+      // let the coins land before the balance glows
+      setTimeout(() => pill?.classList.add('bump'), reduced ? 0 : 900);
+      setTimeout(() => pill?.classList.remove('bump'), reduced ? 1200 : 2100);
+      setTimeout(() => setBursts((cur) => cur.filter((x) => x.id !== b.id)), reduced ? 2200 : 2600);
+    };
+    window.addEventListener('qw-reward', on);
+    return () => window.removeEventListener('qw-reward', on);
+  }, [reduced]);
+  return (
+    <div className="reward-layer" aria-hidden="true">
+      {bursts.map((b) => {
+        const n = reduced ? 0 : Math.min(9, 3 + Math.floor(b.coins / 8));
+        return (
+          <div key={b.id} data-testid="reward-fx" data-coins={b.coins}>
+            {Array.from({ length: n }, (_, i) => (
+              <i key={i} className="fly-x" style={{ left: b.from.x + (i - n / 2) * 9, top: b.from.y, ['--dx' as string]: `${b.to.x - b.from.x - (i - n / 2) * 9}px`, animationDelay: `${i * 70}ms` }}>
+                <b className="fly-y" style={{ ['--dy' as string]: `${b.to.y - b.from.y}px`, animationDelay: `${i * 70}ms` }} />
+              </i>
+            ))}
+            <span className={`reward-amount${reduced ? ' still' : ''}`} style={reduced ? { left: b.to.x, top: b.to.y + 34 } : { left: b.from.x, top: b.from.y - 34 }}>
+              +{b.coins}
+              {b.label ? <em> {b.label}</em> : null}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

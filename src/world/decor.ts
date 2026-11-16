@@ -7,6 +7,7 @@ export interface DecorObj {
   root: THREE.Group;
   /** For things that can be switched on and off. */
   setOn?: (on: boolean) => void;
+  setPlaying?: (on: boolean) => void;
   update?: (t: number, dt: number, ctx: { progress: number }) => void;
   light?: THREE.PointLight;
 }
@@ -141,6 +142,84 @@ export function buildDecor(id: string): DecorObj | null {
       g.add(ball);
       g.add(at(rot(torus(0.115, 0.008, mat('#caa45d', { metalness: 0.6, roughness: 0.4 }), Math.PI), 0, 0, -Math.PI / 2 + 0.4), 0, 0.2, 0));
       return { root: g, update: (_t, dt) => void (ball.rotation.y += dt * 0.25) };
+    }
+    case 'decor-teacup': {
+      g.add(at(cyl(0.085, 0.085, 0.012, mat('#e8e3da'), 16), 0, 0.006, 0));
+      g.add(at(cyl(0.052, 0.036, 0.062, mat('#f4f1de'), 14), 0, 0.043, 0));
+      g.add(at(rot(torus(0.024, 0.007, mat('#f4f1de'), Math.PI), 0, 0, -Math.PI / 2), 0.058, 0.043, 0));
+      g.add(at(cyl(0.053, 0.053, 0.004, mat('#5b7fa6'), 14), 0, 0.066, 0));
+      return { root: g };
+    }
+    case 'decor-pebbles': {
+      g.add(at(scl(sphere(0.07, mat('#9aa3ad')), 1.2, 0.5, 1), -0.03, 0.035, 0.02));
+      g.add(at(scl(sphere(0.055, mat('#7f8791')), 1.1, 0.55, 0.9), 0.07, 0.03, -0.03));
+      g.add(at(scl(sphere(0.04, mat('#c4c9cf')), 1, 0.6, 1.1), 0.0, 0.085, 0.0));
+      return { root: g };
+    }
+    case 'decor-pencils': {
+      g.add(at(cyl(0.055, 0.05, 0.11, mat('#9fc5c9', { opacity: 0.75 }), 14), 0, 0.055, 0));
+      ['#e2b45f', '#e07a5f', '#5b7fa6', '#81b29a', '#e2b45f', '#8d6fb0'].forEach((c, i) => {
+        const a = (i / 6) * Math.PI * 2;
+        g.add(at(rot(cyl(0.008, 0.008, 0.2, mat(c), 6), Math.cos(a) * 0.14, 0, Math.sin(a) * 0.14), Math.sin(a) * 0.022, 0.13, Math.cos(a) * 0.022));
+      });
+      return { root: g };
+    }
+    case 'decor-postcard': {
+      const tex = canvasTexture(128, 96, (ctx) => {
+        const sky = ctx.createLinearGradient(0, 0, 0, 96);
+        sky.addColorStop(0, '#93b4e6');
+        sky.addColorStop(1, '#f5d08a');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, 128, 96);
+        ctx.fillStyle = '#3d405b';
+        ctx.beginPath();
+        ctx.moveTo(0, 96);
+        ctx.lineTo(30, 52);
+        ctx.lineTo(58, 78);
+        ctx.lineTo(92, 40);
+        ctx.lineTo(128, 96);
+        ctx.fill();
+        ctx.fillStyle = '#fff1c9';
+        ctx.beginPath();
+        ctx.arc(100, 22, 9, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+      const card = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.25), m);
+      card.position.z = 0.012;
+      card.rotation.z = -0.06;
+      g.add(card, at(rot(box(0.36, 0.27, 0.008, mat('#fbf6ea')), 0, 0, -0.06), 0, 0, 0.006), at(sphere(0.014, mat('#c8553d'), 8, 6), 0, 0.105, 0.02));
+      return { root: g };
+    }
+    case 'decor-cushion': {
+      g.add(at(scl(sphere(0.34, mat('#8d6fb0')), 1, 0.24, 1), 0, 0.085, 0));
+      g.add(at(scl(sphere(0.2, mat('#a48ac4')), 1, 0.2, 1), 0, 0.13, 0));
+      g.add(at(sphere(0.03, mat('#f2cc8f'), 8, 6), 0, 0.165, 0));
+      return { root: g };
+    }
+    case 'decor-catbasket': {
+      const wicker = mat('#c9a36a');
+      g.add(at(cyl(0.36, 0.3, 0.05, wicker, 18), 0, 0.025, 0));
+      for (let i = 0; i < 3; i++) g.add(at(rot(torus(0.33 + i * 0.012, 0.03, wicker, Math.PI * 2, 20), Math.PI / 2, 0, 0), 0, 0.07 + i * 0.055, 0));
+      g.add(at(scl(sphere(0.29, mat('#f2e3c9')), 1, 0.2, 1), 0, 0.075, 0));
+      return { root: g };
+    }
+    case 'decor-recordplayer': {
+      const wood = mat('#7c4a55');
+      g.add(at(box(0.62, 0.05, 0.5, mat('#6b4631')), 0, 0.5, 0));
+      for (const [x, z] of [[-0.26, -0.2], [0.26, -0.2], [-0.26, 0.2], [0.26, 0.2]] as const) g.add(at(rot(cyl(0.022, 0.016, 0.5, mat('#6b4631'), 8), z * 0.3, 0, -x * 0.3), x, 0.25, z));
+      g.add(at(box(0.5, 0.1, 0.4, wood), 0, 0.575, 0));
+      const disc2 = at(cyl(0.16, 0.16, 0.012, mat('#1c1820', { roughness: 0.35 }), 28), -0.04, 0.634, 0);
+      g.add(disc2, at(cyl(0.05, 0.05, 0.014, mat('#e07a5f'), 16), -0.04, 0.636, 0));
+      const arm = new THREE.Group();
+      arm.add(at(box(0.2, 0.012, 0.014, mat('#caa45d', { metalness: 0.6, roughness: 0.4 })), -0.1, 0, 0));
+      arm.position.set(0.21, 0.66, -0.14);
+      arm.rotation.y = -0.9;
+      g.add(arm, at(cyl(0.02, 0.02, 0.05, mat('#caa45d', { metalness: 0.6, roughness: 0.4 }), 10), 0.21, 0.645, -0.14));
+      // the horn
+      g.add(at(rot(cone(0.16, 0.26, mat('#caa45d', { metalness: 0.55, roughness: 0.45 }), 16), -1.0, 0, 0.5), 0.16, 0.86, 0.1));
+      let on = false;
+      return { root: g, setPlaying: (p: boolean) => void (on = p), update: (_t, dt) => void (on && (disc2.rotation.y += dt * 3.4)) };
     }
     case 'decor-books': {
       const cols = ['#8d6fb0', '#e07a5f', '#81b29a', '#f2cc8f', '#5b7fa6'];

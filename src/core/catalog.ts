@@ -85,12 +85,19 @@ export const ITEMS: Item[] = [
   { id: 'decor-terrarium', name: 'Moss terrarium', cat: 'decor', slot: 'deskR', price: 130, blurb: 'A forest in a jar.', swatch: '#6a9c78', glyph: '◒' },
 
   // Decor — floor
+  { id: 'decor-teacup', name: 'Chipped teacup', cat: 'decor', slot: 'deskR', price: 15, blurb: 'Empty. It’s the thought.', swatch: '#f4f1de', glyph: '🍵' },
+  { id: 'decor-pebbles', name: 'Three river stones', cat: 'decor', slot: 'deskL', price: 18, blurb: 'Smooth, cool, pointless. Perfect.', swatch: '#9aa3ad', glyph: '⬭' },
+  { id: 'decor-pencils', name: 'Jar of pencils', cat: 'decor', slot: 'deskL', price: 20, blurb: 'Eleven. Two are sharp.', swatch: '#e2b45f', glyph: '✎' },
+  { id: 'decor-postcard', name: 'Pinned postcard', cat: 'decor', slot: 'wall', price: 25, blurb: 'From somewhere you haven’t been yet.', swatch: '#93b4e6', glyph: '✉' },
+  { id: 'decor-cushion', name: 'Floor cushion', cat: 'decor', slot: 'floorL', price: 60, blurb: 'You can sit on it. So can your companion.', swatch: '#8d6fb0', glyph: '◉' },
+  { id: 'decor-catbasket', name: 'Wicker basket', cat: 'decor', slot: 'floorL', price: 75, blurb: 'A companion-sized place to nap.', swatch: '#c9a36a', glyph: '◡' },
+  { id: 'decor-recordplayer', name: 'Record player', cat: 'decor', slot: 'floorL', price: 220, blurb: 'Click it to put a record on: crackle and a slow tune.', swatch: '#7c4a55', glyph: '💿' },
   { id: 'decor-monstera', name: 'Monstera', cat: 'decor', slot: 'floorL', price: 90, blurb: 'Big friendly leaves.', swatch: '#5e9c76', glyph: '♣' },
   { id: 'decor-fern', name: 'Hanging fern stand', cat: 'decor', slot: 'floorR', price: 80, blurb: 'Sways a little.', swatch: '#81b29a', glyph: '❦' },
-  { id: 'decor-floorlamp', name: 'Paper floor lamp', cat: 'decor', slot: 'floorL', price: 140, blurb: 'A warm column of light.', swatch: '#f2cc8f', glyph: '▯' },
-  { id: 'decor-beanbag', name: 'Beanbag', cat: 'decor', slot: 'floorR', price: 120, blurb: 'For breaks.', swatch: '#e07a5f', glyph: '⬬' },
-  { id: 'decor-cattree', name: 'Climbing perch', cat: 'decor', slot: 'floorR', price: 170, blurb: 'Your companion approves.', swatch: '#b39a7c', glyph: '♜' },
-  { id: 'decor-telescope', name: 'Brass telescope', cat: 'decor', slot: 'floorL', price: 260, blurb: 'Points at your constellation.', swatch: '#caa45d', glyph: '⟋', minLevel: 4 },
+  { id: 'decor-floorlamp', name: 'Paper floor lamp', cat: 'decor', slot: 'floorL', price: 140, blurb: 'A warm column of light. Click it to switch it on or off.', swatch: '#f2cc8f', glyph: '▯' },
+  { id: 'decor-beanbag', name: 'Beanbag', cat: 'decor', slot: 'floorR', price: 120, blurb: 'For breaks. You can sit in it; so can your companion.', swatch: '#e07a5f', glyph: '⬬' },
+  { id: 'decor-cattree', name: 'Climbing perch', cat: 'decor', slot: 'floorR', price: 170, blurb: 'Your companion climbs it, and naps at the top.', swatch: '#b39a7c', glyph: '♜' },
+  { id: 'decor-telescope', name: 'Brass telescope', cat: 'decor', slot: 'floorL', price: 260, blurb: 'Points at your constellation. Look through it to open your sky.', swatch: '#caa45d', glyph: '⟋', minLevel: 4 },
 
   // Decor — wall
   { id: 'decor-moonphases', name: 'Moon phases', cat: 'decor', slot: 'wall', price: 75, blurb: 'Eight small moons.', swatch: '#e8e3da', glyph: '◐' },

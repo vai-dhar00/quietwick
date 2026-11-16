@@ -7,7 +7,7 @@ import { afterExport, afterSnooze } from './backup';
 import { addGrant, levelFromXp, ownedItems, purchase, wallet, type PurchaseResult } from './economy';
 import { getController } from './session';
 import { getStore } from './store';
-import type { AudioPrefs, AvatarConfig, Capsule, EnvId, MainState, Prefs, Priority, Project, Task, TimerPrefs } from './types';
+import type { AudioPrefs, AvatarConfig, Capsule, EnvId, MainState, PetMemory, Prefs, Priority, Project, ResidentMemory, Task, TimerPrefs } from './types';
 import { addDays, clamp, dayKey, sanitizeText, uid } from './util';
 
 const store = () => getStore();
@@ -461,4 +461,44 @@ export function noteExport() {
 
 export function snoozeBackup() {
   upd((m) => afterSnooze(m, store().get('history'), Date.now()));
+}
+
+// ---------------------------------------------------------------- V3: residents, the companion, lore
+
+export function saveResident(id: string, mem: ResidentMemory) {
+  upd((m) => ({ ...m, residents: { ...m.residents, [id]: mem } }));
+}
+
+export function savePet(patch: (p: PetMemory) => PetMemory) {
+  upd((m) => {
+    const next = patch(m.pet);
+    return next === m.pet ? m : { ...m, pet: next };
+  });
+}
+
+/** Remember that something was noticed. Returns true the first time. */
+export function noteClue(id: string): boolean {
+  let fresh = false;
+  upd((m) => {
+    if (m.lore.clues[id]) return m;
+    fresh = true;
+    return { ...m, lore: { ...m.lore, clues: { ...m.lore.clues, [id]: Date.now() } } };
+  });
+  return fresh;
+}
+
+export function askHint() {
+  upd((m) => ({ ...m, lore: { ...m.lore, hints: m.lore.hints + 1 } }));
+}
+
+/** The first mystery, resolved. A one-time thank-you; it cannot be earned twice. */
+export function solveSmallFlame(): boolean {
+  let fresh = false;
+  upd((m) => {
+    if (m.lore.solvedAt) return m;
+    fresh = true;
+    return { ...m, lore: { ...m.lore, solvedAt: Date.now() } };
+  });
+  if (fresh) awardSecret('small-flame', 'The Small Flame · found', 40);
+  return fresh;
 }
