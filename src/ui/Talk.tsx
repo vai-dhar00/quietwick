@@ -99,7 +99,8 @@ export function TalkPanel({ id, onEffect, onClose }: { id: string; onEffect: (e:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    box.current?.querySelector<HTMLElement>('button')?.focus();
+    // Land on the first reply, not on "Leave".
+    box.current?.querySelector<HTMLElement>('.talk-opts button')?.focus();
   }, [node]);
   if (!node) return null;
   const s = getStore().snapshot();
