@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { SlotId } from '../core/catalog';
+import { NavGrid, type P } from '../core/nav';
+import { ITEM_USE, interactables, navSpec, type Interactable } from '../core/roomplan';
+import { PlayerCtl } from './actors';
 import type { AvatarConfig, EnvId, WorkKind } from '../core/types';
 import { Avatar, Companion, buildChair, type Pose } from './avatar';
 import { buildDecor, type DecorObj } from './decor';
@@ -45,6 +48,9 @@ export interface WorldState {
   calmVisuals: boolean;
   /** "Enough for today": lamp out, avatar leaning back, companion asleep. */
   resting: boolean;
+  /** A focus phase is under way: the avatar belongs at the desk and the room keeps quiet. */
+  locked: boolean;
+  floorLampOn: boolean;
   selfEmote?: { text: string; at: number };
 }
 
@@ -66,6 +72,8 @@ export interface WorldEvents {
   onCamera?: (pose: CameraPose) => void;
   onLost?: (reason: string) => void;
   onSecret?: (id: string) => void;
+  /** Something usable was clicked ('menu'), or the avatar got there and did `action`. */
+  onUse?: (id: string, action: string, at?: { x: number; y: number }) => void;
 }
 
 export class World {
@@ -97,6 +105,10 @@ export class World {
   private companionClicks = 0;
   private resizeObs: ResizeObserver;
   private container: HTMLElement;
+  private nav: NavGrid | null = null;
+  private things: Interactable[] = [];
+  private player = new PlayerCtl((id, action) => this.ev.onUse?.(id, action));
+  private lastPointer = { x: 0, y: 0 };
 
   constructor(container: HTMLElement, private ev: WorldEvents = {}) {
     this.container = container;
@@ -153,13 +165,17 @@ export class World {
       this.down = null;
       if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
       const hit = this.pick(e.clientX, e.clientY);
-      if (hit) this.activate(hit.action);
+      const r = container.getBoundingClientRect();
+      this.lastPointer = { x: e.clientX - r.left, y: e.clientY - r.top };
+      if (hit?.action === 'walk') {
+        if (hit.point && !this.state?.locked) this.player.walkTo({ x: hit.point.x, z: hit.point.z });
+      } else if (hit) this.activate(hit.action);
     });
     canvas.addEventListener('pointermove', (e) => {
       if (this.down || e.pointerType === 'touch') return;
       const hit = this.pick(e.clientX, e.clientY);
-      canvas.style.cursor = hit ? 'pointer' : 'grab';
-      if (hit) {
+      canvas.style.cursor = hit && hit.action !== 'walk' ? 'pointer' : 'grab';
+      if (hit && hit.action !== 'walk') {
         const r = container.getBoundingClientRect();
         this.tip.textContent = hit.label;
         this.tip.style.transform = `translate(${e.clientX - r.left + 14}px, ${e.clientY - r.top + 16}px)`;
@@ -204,12 +220,26 @@ export class World {
     if (!prev || JSON.stringify(prev.avatar) !== JSON.stringify(next.avatar)) {
       if (!this.avatar) {
         this.avatar = new Avatar(next.avatar);
-        this.avatarG.add(buildChair(), this.avatar.root);
+        const chair = buildChair();
+        chair.userData.action = 'use:deskchair';
+        chair.userData.label = 'Your desk';
+        // The chair and the work on the desk stay put; the avatar itself is free to walk off.
+        this.avatarG.add(chair, this.avatar.prop);
         this.avatarG.position.copy(ANCHORS.avatar);
+        this.scene.add(this.avatar.root);
+        this.player.attach(this.avatar);
       } else this.avatar.setConfig(next.avatar);
     }
     this.avatar!.setPose(next.resting ? 'rest' : next.pose);
     this.avatar!.setKind(next.kind);
+    if (rebuild || JSON.stringify(prev!.slots) !== JSON.stringify(next.slots) || prev!.guests.length !== next.guests.length) this.replan(next, rebuild && !!prev && prev.env !== next.env);
+    // Studying happens at the desk. Anything else is up to you.
+    const desk = this.things.find((x) => x.id === 'deskchair');
+    if (desk && !this.player.atDesk) {
+      if (next.locked && !prev?.locked) this.player.sit(desk, next.reducedMotion || document.hidden);
+      else if (next.resting && !prev?.resting && !this.player.seat) this.player.sit(desk, next.reducedMotion);
+    }
+    if (prev && next.pose === 'break' && prev.pose !== 'break' && this.player.atDesk && !next.reducedMotion && !document.hidden) this.player.standUp(true);
 
     if (rebuild || prev!.companion !== next.companion || prev!.companionAcc !== next.companionAcc) {
       if (this.companion) this.scene.remove(this.companion.root);
@@ -227,8 +257,9 @@ export class World {
     this.companion?.setMood(next.resting || (next.pose === 'focus' && next.focusMinutes >= 12) ? 'asleep' : 'awake');
 
     if (rebuild || JSON.stringify(prev!.slots) !== JSON.stringify(next.slots)) this.applyDecor(next.slots);
+    for (const d of this.decor.values()) d.obj.setOn?.(next.floorLampOn && !next.resting);
     if (rebuild || prev!.guests !== next.guests) this.applyGuests(next.guests);
-    if (rebuild || prev!.hotspots !== next.hotspots) this.buildHotspots(next.hotspots);
+    if (rebuild || prev!.hotspots !== next.hotspots || JSON.stringify(prev!.slots) !== JSON.stringify(next.slots)) this.buildHotspots(next.hotspots);
     if (next.selfEmote && (!prev || prev.selfEmote?.at !== next.selfEmote.at)) this.showEmote('self', next.selfEmote.text);
   }
 
@@ -271,8 +302,15 @@ export class World {
       if (slot === 'wall') obj.root.position.z += 0.01;
       if (slot === 'floorR') obj.root.rotation.y = -0.5;
       if (slot === 'floorL') obj.root.rotation.y = 0.6;
-      obj.root.userData.action = 'decorate';
-      obj.root.userData.label = 'Decorate your sanctuary';
+      const use = ITEM_USE[id];
+      if (slot === 'rug') obj.root.traverse((o) => (o.userData.floor = true));
+      else if (use && use.caps.length) {
+        obj.root.userData.action = 'use:slot:' + slot;
+        obj.root.userData.label = use.label;
+      } else {
+        obj.root.userData.action = 'decorate';
+        obj.root.userData.label = 'Decorate your sanctuary';
+      }
       this.scene.add(obj.root);
       this.decor.set(slot, { id, obj });
     }
@@ -298,7 +336,7 @@ export class World {
         const av = new Avatar(v.avatar, { ghost: !!v.simulated });
         const holder = new THREE.Group();
         holder.name = 'guest:' + v.id;
-        holder.add(buildChair('#7a5a48'), av.root);
+        holder.add(buildChair('#7a5a48'), av.root, av.prop);
         const table = new THREE.Group();
         table.add(at(cyl(0.5, 0.5, 0.05, mat('#a9805c'), 20), 0, ROOM.deskY - 0.025, 0.62), at(cyl(0.05, 0.08, ROOM.deskY - 0.05, mat('#7a5a48'), 8), 0, (ROOM.deskY - 0.05) / 2, 0.62), at(cyl(0.26, 0.3, 0.04, mat('#7a5a48'), 14), 0, 0.02, 0.62));
         holder.add(table);
@@ -359,7 +397,9 @@ export class World {
     this.hotspots = [];
     if (!show || !this.room) return;
     const seen = new Set<string>();
-    this.room.root.traverse((o) => {
+    const roots: THREE.Object3D[] = [this.room.root, this.avatarG];
+    for (const d of this.decor.values()) if (String(d.obj.root.userData.action ?? '').startsWith('use:')) roots.push(d.obj.root);
+    for (const root of roots) root.traverse((o) => {
       const a = o.userData.action as string | undefined;
       if (!a || a.startsWith('secret:') || seen.has(a + o.uuid) || (o as THREE.InstancedMesh).isInstancedMesh) return;
       // one hotspot per action, on the first object found
@@ -370,7 +410,12 @@ export class World {
       el.dataset.action = a;
       el.setAttribute('aria-label', o.userData.label);
       el.innerHTML = `<i></i><span>${escapeHtml(o.userData.label)}</span>`;
-      el.addEventListener('click', () => this.activate(a));
+      el.addEventListener('click', () => {
+        const r = el.getBoundingClientRect();
+        const c = this.container.getBoundingClientRect();
+        this.lastPointer = { x: r.left - c.left + 13, y: r.top - c.top + 13 };
+        this.activate(a);
+      });
       this.labelLayer.appendChild(el);
       const box3 = new THREE.Box3().setFromObject(o);
       this.hotspots.push({ el, obj: o, off: (box3.max.y - box3.min.y) * 0.5 + (box3.min.y - o.getWorldPosition(new THREE.Vector3()).y) });
@@ -379,7 +424,40 @@ export class World {
 
   // ---------------------------------------------------------------- interaction
 
-  private pick(cx: number, cy: number): { action: string; label: string } | null {
+  private replan(s: WorldState, moved: boolean) {
+    const seats: P[] = [];
+    for (const g of this.guests.values()) seats.push({ x: ANCHORS.guests[g.seat].x, z: ANCHORS.guests[g.seat].z });
+    this.nav = new NavGrid(navSpec(s.env, s.slots, seats));
+    this.things = interactables(s.env, s.slots);
+    if (moved) this.player.snapHome();
+    this.player.plan(this.nav, this.things);
+  }
+
+  /** Walk to something and use it. With `snap`, be there at once (reduced motion). */
+  use(id: string, action: string, at?: { approach: P; face: number }) {
+    if (this.state?.locked) return;
+    this.player.use(id, action, !!this.state?.reducedMotion, at);
+  }
+
+  standUp() {
+    if (!this.state?.locked) this.player.standUp();
+  }
+
+  /** The hands go back to rest: a card was closed, a conversation ended. */
+  relax() {
+    this.player.relax();
+  }
+
+  /** Arrow-key movement, as a direction on screen: x right, z away from the camera. */
+  setMove(x: number, z: number) {
+    this.player.setKeys(this.state?.locked ? 0 : x, this.state?.locked ? 0 : z);
+  }
+
+  playerState() {
+    return this.player.state();
+  }
+
+  private pick(cx: number, cy: number): { action: string; label: string; point?: THREE.Vector3 } | null {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
@@ -391,6 +469,7 @@ export class World {
         if (o.userData.action) return { action: o.userData.action, label: o.userData.label };
         o = o.parent;
       }
+      if (h.object.userData.floor) return { action: 'walk', label: '', point: h.point };
       // The first solid thing under the cursor is not interactive: stop, so
       // you cannot click "through" the desk or a wall.
       const m = (h.object as THREE.Mesh).material as THREE.Material;
@@ -407,6 +486,7 @@ export class World {
       return;
     }
     if (action.startsWith('secret:')) return void this.ev.onSecret?.(action.slice(7));
+    if (action.startsWith('use:')) return void this.ev.onUse?.(action.slice(4), 'menu', this.lastPointer);
     this.ev.onPick?.(action);
   }
 
@@ -487,16 +567,37 @@ export class World {
     }
     this.controls.update();
 
+    this.sim(dt, reduced);
+
+    this.renderer.render(this.scene, this.camera);
+    this.placeLabels();
+  };
+
+  /** One step of everything that lives in the room. */
+  private sim(dt: number, reduced: boolean) {
+    const s = this.state;
     this.room?.update(this.t, dt, reduced);
+    if (this.avatar) {
+      const cd = this.controls.target.clone().sub(this.camera.position);
+      this.player.update(this.t, dt, Math.atan2(cd.x, cd.z));
+      this.avatar.root.position.set(this.player.m.x, 0, this.player.m.z);
+      this.avatar.root.rotation.y = this.player.m.yaw;
+    }
     this.avatar?.update(this.t, dt, reduced);
     this.companion?.update(this.t, dt, reduced);
     for (const g of this.guests.values()) g.avatar.update(this.t, dt, reduced);
     const progress = s?.progress ?? 0;
     for (const d of this.decor.values()) d.obj.update?.(this.t, dt, { progress });
+  }
 
-    this.renderer.render(this.scene, this.camera);
-    this.placeLabels();
-  };
+  /** Test hook: let the room live for `seconds` without drawing it. */
+  advance(seconds: number) {
+    const reduced = !!this.state?.reducedMotion;
+    for (let left = seconds; left > 0; left -= 0.05) {
+      this.t += 0.05;
+      this.sim(0.05, reduced);
+    }
+  }
 
   private v = new THREE.Vector3();
   private project(p: THREE.Vector3): { x: number; y: number; ok: boolean } {
@@ -521,7 +622,7 @@ export class World {
     }
     for (const el of Array.from(this.labelLayer.querySelectorAll<HTMLElement>('.world-emote'))) {
       const key = el.dataset.key!;
-      if (key === 'self') wp.copy(ANCHORS.avatar);
+      if (key === 'self') wp.set(this.player.m.x, 0, this.player.m.z);
       else {
         const holder = this.guestG.getObjectByName(key);
         if (!holder) continue;

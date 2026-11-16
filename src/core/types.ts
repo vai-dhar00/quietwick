@@ -196,6 +196,8 @@ export interface Prefs {
   hints: string[];
   /** Offer a backup after meaningful progress. */
   backupReminders: boolean;
+  /** Purchased lamps can be switched off. */
+  floorLampOn: boolean;
 }
 
 export interface Grant {

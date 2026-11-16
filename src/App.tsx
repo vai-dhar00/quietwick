@@ -16,6 +16,8 @@ import { FocusHud, FocusPanel, ReviewDialog, SummaryCard } from './ui/Focus';
 import { AudioPanel, CapsulesPanel, RoomsPanel, SettingsPanel, useRoom } from './ui/Panels';
 import { DISCOVERIES, NotesPanel } from './ui/Notes';
 import { ProgressPanel } from './ui/Progress';
+import { ObjectMenu, ReadCardView, RoomSheet, actionsFor, bookCard, runInstant, windowCard, type RoomAction } from './ui/Room';
+import { interactables, type Interactable } from './core/roomplan';
 import { SanctuaryPanel } from './ui/Sanctuary';
 import { SkyOverlay } from './ui/Sky';
 import { TasksPanel } from './ui/Tasks';
@@ -92,8 +94,10 @@ function WorldHost({ state, onReady, onFail, shift }: { state: WorldState; onRea
         },
         onLost: (r) => onFail(r),
         onSecret: (id) => window.dispatchEvent(new CustomEvent('qw-secret', { detail: id })),
+        onUse: (id, action, at) => window.dispatchEvent(new CustomEvent('qw-use', { detail: { id, action, at } })),
       });
       world.current = w;
+      (window as unknown as { __qwWorld?: World }).__qwWorld = w;
       w.apply(stateRef.current);
       onReady(w);
     } catch (err) {
@@ -292,6 +296,7 @@ export default function App() {
   const [presetTask, setPresetTask] = useState<string | undefined>();
   const [audible, setAudible] = useState(false);
   const [welcome, setWelcome] = useState(true);
+  const [menu, setMenu] = useState<{ it: Interactable; x: number; y: number } | null>(null);
   const [vw, setVw] = useState(() => window.innerWidth);
   useEffect(() => {
     const on = () => setVw(window.innerWidth);
@@ -520,10 +525,92 @@ export default function App() {
       hotspots: showHot,
       calmVisuals: p.calmVisuals,
       resting: u.rest,
+      locked,
+      floorLampOn: p.floorLampOn,
       selfEmote,
     }),
-    [p.env, s.main.layout, p.quality, tod, reduced, s.main.avatar, p.companion, p.companionAcc, p.lampOn, pose, session?.kind, progress === null ? null : Math.round(progress * 200), focusMin, info, growth, guests, focusing, session?.status, showHot, selfEmote, p.calmVisuals, u.rest],
+    [p.env, s.main.layout, p.quality, tod, reduced, s.main.avatar, p.companion, p.companionAcc, p.lampOn, pose, session?.kind, progress === null ? null : Math.round(progress * 200), focusMin, info, growth, guests, focusing, session?.status, showHot, selfEmote, p.calmVisuals, u.rest, locked, p.floorLampOn],
   );
+
+  // ---- using things in the room
+  const things = useMemo(() => interactables(p.env, s.main.layout.slots), [p.env, s.main.layout.slots]);
+  const live = useRef({ s, things, tod, use3d, locked });
+  live.current = { s, things, tod, use3d, locked };
+  /** What happens once the avatar is there (or at once, when there is no 3D room to walk through). */
+  const performUse = (id: string, action: string) => {
+    const c = live.current;
+    if (action === 'browse') ui.read(bookCard());
+    else if (action === 'look') ui.read(windowCard(c.s.main.prefs.env, c.tod));
+    else if (action === 'talk') ui.talk(id);
+  };
+  const chooseAction = (it: Interactable, a: RoomAction) => {
+    setMenu(null);
+    const c = live.current;
+    if (c.locked) return;
+    if (a.id === 'stand') return worldRef.current?.standUp();
+    if (runInstant(a.id, c.s)) return;
+    if (c.use3d && worldRef.current) {
+      if (ui.get().panel === 'room') ui.close();
+      worldRef.current.use(it.id, a.id);
+    } else performUse(it.id, a.id);
+  };
+  useEffect(() => {
+    const onUse = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; action: string; at?: { x: number; y: number } }>).detail;
+      const c = live.current;
+      if (d.action !== 'menu') return performUse(d.id, d.action);
+      if (c.locked) return;
+      const it = c.things.find((x) => x.id === d.id);
+      if (!it) return;
+      const acts = actionsFor(it, c.s, worldRef.current?.playerState().seat ?? null);
+      // One obvious thing to do: just do it.
+      if (acts.length === 1 && acts[0].walk) return chooseAction(it, acts[0]);
+      setMenu({ it, x: d.at?.x ?? window.innerWidth / 2, y: d.at?.y ?? window.innerHeight / 2 });
+    };
+    window.addEventListener('qw-use', onUse);
+    return () => window.removeEventListener('qw-use', onUse);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!u.read && !u.talk) world?.relax();
+  }, [u.read, u.talk, world]);
+  useEffect(() => {
+    if (locked) {
+      setMenu(null);
+      ui.read(null);
+      ui.talk(null);
+    }
+  }, [locked]);
+  // Arrow keys walk the avatar when nothing else wants them.
+  useEffect(() => {
+    const held = new Set<string>();
+    const push = () => worldRef.current?.setMove((held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0), (held.has('ArrowUp') ? 1 : 0) - (held.has('ArrowDown') ? 1 : 0));
+    const down = (e: KeyboardEvent) => {
+      if (!e.key.startsWith('Arrow') || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement;
+      const g = ui.get();
+      if (g.panel || g.park || g.talk || live.current.locked) return;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || el.closest('[role=menu],[role=dialog]'))) return;
+      e.preventDefault();
+      held.add(e.key);
+      push();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (held.delete(e.key)) push();
+    };
+    const clear = () => {
+      held.clear();
+      push();
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', clear);
+    };
+  }, []);
 
   // ---- presence for friend rooms (never includes tasks or notes)
   const card: PresenceCard = useMemo(
@@ -559,6 +646,8 @@ export default function App() {
       const el = e.target as HTMLElement;
       if (e.key === 'Escape') {
         if (ui.get().park) return ui.park(false);
+        if (ui.get().read) return ui.read(null);
+        if (ui.get().talk) return ui.talk(null);
         if (ui.get().panel) return ui.close();
         return;
       }
@@ -585,7 +674,7 @@ export default function App() {
       }
       if (['1', '2', '3', '4'].includes(k)) return worldRef.current?.preset((['overview', 'desk', 'closeup', 'window'] as CameraPreset[])[Number(k) - 1]);
       const quiet = !!act && act.phase === 'focus';
-      const map: Record<string, PanelId> = { f: 'focus', t: 'tasks', g: 'progress', b: 'sanctuary', k: 'sky', r: 'rooms', s: 'audio', n: 'notes' };
+      const map: Record<string, PanelId> = { f: 'focus', t: 'tasks', g: 'progress', b: 'sanctuary', k: 'sky', r: 'rooms', s: 'audio', n: 'notes', l: 'room' };
       const target = map[k];
       if (!target) return;
       if (target === 'focus' && act) return;
@@ -700,6 +789,12 @@ export default function App() {
               {d.id === 'rooms' && room.status === 'open' && <i className="dot-badge moss" />}
             </button>
           ))}
+          {!use3d && (
+            <button className={u.panel === 'room' ? 'on' : ''} onClick={() => ui.toggle('room')} title="Look around the room (L)" data-testid="dock-room">
+              <Icon name="eye" />
+              <span>Look around</span>
+            </button>
+          )}
         </nav>
       )}
 
@@ -723,6 +818,9 @@ export default function App() {
       {u.panel === 'rooms' && <RoomsPanel s={s} onJoin={joinRoom} />}
       {u.panel === 'settings' && <SettingsPanel s={s} world={world} />}
       {u.panel === 'sky' && <SkyOverlay s={s} reduced={reduced} />}
+      {u.panel === 'room' && !locked && <RoomSheet s={s} can3d={use3d} seatedOn={world?.playerState().seat ?? null} onAct={chooseAction} />}
+      {menu && !locked && <ObjectMenu title={menu.it.label} x={menu.x} y={menu.y} actions={actionsFor(menu.it, s, world?.playerState().seat ?? null)} onPick={(a) => chooseAction(menu.it, a)} onClose={() => setMenu(null)} />}
+      {u.read && !locked && <ReadCardView card={u.read} onClose={() => ui.read(null)} />}
 
       <Toasts />
     </div>

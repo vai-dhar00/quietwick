@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 
 // ---------------------------------------------------------------- ephemeral UI state
 
-export type PanelId = 'focus' | 'tasks' | 'progress' | 'sanctuary' | 'sky' | 'rooms' | 'audio' | 'capsules' | 'settings' | 'notes' | null;
+export type PanelId = 'focus' | 'tasks' | 'progress' | 'sanctuary' | 'sky' | 'rooms' | 'audio' | 'capsules' | 'settings' | 'notes' | 'room' | null;
 
 export interface Toast {
   id: number;

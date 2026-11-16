@@ -62,6 +62,7 @@ export function defaultMain(now = Date.now()): MainState {
       timerView: 'countdown',
       hints: [],
       backupReminders: true,
+      floorLampOn: true,
     },
     timer: {
       pomodoroMin: 25,

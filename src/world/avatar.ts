@@ -6,8 +6,13 @@ import type { AvatarConfig, WorkKind } from '../core/types';
 import { at, box, capsule, cone, cyl, dome, group, mat, ownMat, rot, scl, shade, sphere, torus } from './kit';
 
 export type Pose = 'idle' | 'focus' | 'break' | 'paused' | 'rest';
+/** Something being done with the hands or the head, on top of sitting or standing. */
+export type Act = 'none' | 'read' | 'look' | 'stretch' | 'talk' | 'reach' | 'sort' | 'work' | 'sip' | 'sleep';
 
 const SEAT_Y = 0.56;
+const HIP_Y = SEAT_Y + 0.1;
+/** How far the body rises from a chair seat to standing. */
+const STAND_UP = 0.28;
 
 export class Avatar {
   root = new THREE.Group();
@@ -16,7 +21,22 @@ export class Avatar {
   private armL = new THREE.Group();
   private armR = new THREE.Group();
   private eyes: THREE.Mesh[] = [];
-  private prop = new THREE.Group();
+  /** The work on the desk. It stays on the desk when the avatar walks away, so the owner of the desk attaches it. */
+  prop = new THREE.Group();
+  private legs: { hip: THREE.Group; knee: THREE.Group }[] = [];
+  private cup: THREE.Object3D | null = null;
+  private handBook: THREE.Object3D | null = null;
+  private skirtUp: THREE.Object3D | null = null;
+  private skirtSit: THREE.Object3D | null = null;
+  private stance: 'sit' | 'stand' = 'sit';
+  private sitAmt = 1;
+  private seatOy = 0;
+  private lounge = 0;
+  private desk = true;
+  private walking = false;
+  private walkPhase = 0;
+  private act: Act = 'none';
+  private look: string;
   private pose: Pose = 'idle';
   private kind: WorkKind = 'study';
   private celebrateUntil = 0;
@@ -25,8 +45,9 @@ export class Avatar {
   private seed = Math.random() * 10;
   private ghost: boolean;
 
-  constructor(cfg: AvatarConfig, opts: { ghost?: boolean } = {}) {
+  constructor(cfg: AvatarConfig, opts: { ghost?: boolean; look?: string } = {}) {
     this.ghost = !!opts.ghost;
+    this.look = opts.look ?? '';
     this.root.add(this.body);
     this.build(cfg);
   }
@@ -37,11 +58,31 @@ export class Avatar {
     this.armL = new THREE.Group();
     this.armR = new THREE.Group();
     this.eyes = [];
+    this.legs = [];
     this.build(cfg);
   }
 
   setPose(p: Pose) {
     this.pose = p;
+  }
+
+  /** Sit (at `oy` above or below a normal chair seat) or stand. `desk` means hands rest on a desk in front. */
+  setStance(stance: 'sit' | 'stand', seat: { oy?: number; lounge?: number; desk?: boolean } = {}, snap = false) {
+    this.stance = stance;
+    if (stance === 'sit') {
+      this.seatOy = seat.oy ?? 0;
+      this.lounge = seat.lounge ?? 0;
+      this.desk = !!seat.desk;
+    }
+    if (snap) this.sitAmt = stance === 'sit' ? 1 : 0;
+  }
+
+  setWalking(on: boolean) {
+    this.walking = on;
+  }
+
+  setAct(a: Act) {
+    this.act = a;
   }
 
   setKind(k: WorkKind) {
@@ -70,11 +111,28 @@ export class Avatar {
     const hairM = this.m(cfg.hairColor);
     const b = this.body;
 
-    // Legs: thighs forward on the seat, shins down.
+    // Legs hang from a hip joint and bend at the knee, so the same body can sit, stand and walk.
+    const shoe = this.m(this.look === 'librarian' ? '#4a3540' : '#f1e7d6');
     for (const sx of [-1, 1]) {
-      b.add(at(rot(capsule(0.1, 0.26, pants), Math.PI / 2, 0, 0), sx * 0.13, SEAT_Y + 0.1, 0.2));
-      b.add(at(capsule(0.09, 0.26, pants), sx * 0.13, SEAT_Y - 0.14, 0.4));
-      b.add(at(scl(sphere(0.11, this.m('#f1e7d6')), 1, 0.7, 1.35), sx * 0.13, SEAT_Y - 0.36, 0.45));
+      const hip = new THREE.Group();
+      hip.position.set(sx * 0.13, HIP_Y, 0);
+      hip.add(at(capsule(0.1, 0.26, pants), 0, -0.2, 0));
+      const knee = new THREE.Group();
+      knee.position.set(0, -0.4, 0);
+      knee.add(at(capsule(0.09, 0.26, pants), 0, -0.24, 0));
+      knee.add(at(scl(sphere(0.11, shoe), 1, 0.7, 1.35), 0, -0.46, 0.05));
+      hip.add(knee);
+      b.add(hip);
+      this.legs.push({ hip, knee });
+    }
+    if (this.look === 'librarian') {
+      const skirt = this.m('#5a3f55');
+      this.skirtUp = at(cyl(0.3, 0.43, 0.7, skirt, 18), 0, HIP_Y - 0.3, 0);
+      const lap = new THREE.Group();
+      lap.add(at(box(0.6, 0.16, 0.56, skirt), 0, HIP_Y + 0.02, 0.2));
+      lap.add(at(box(0.6, 0.44, 0.1, skirt), 0, HIP_Y - 0.22, 0.47));
+      this.skirtSit = lap;
+      b.add(this.skirtUp, lap);
     }
 
     // Torso
@@ -128,6 +186,28 @@ export class Avatar {
     };
     mkArm(this.armL, -1);
     mkArm(this.armR, 1);
+    // Things that appear in a hand only while they are being used.
+    const cup = new THREE.Group();
+    cup.add(at(cyl(0.05, 0.042, 0.08, this.m('#f4f1de'), 12), 0, 0, 0));
+    cup.position.set(0, -0.52, 0.09);
+    cup.rotation.x = 1.9;
+    cup.visible = false;
+    this.cup = cup;
+    this.armR.add(cup);
+    const hb = new THREE.Group();
+    hb.add(at(box(0.3, 0.03, 0.22, this.m(this.look === 'librarian' ? '#7c4a55' : '#5b7fa6')), 0, 0, 0));
+    hb.add(at(box(0.27, 0.012, 0.19, this.m('#f6efe0')), 0, 0.02, 0));
+    hb.position.set(0.29, -0.5, 0.1);
+    hb.rotation.x = 1.1;
+    hb.visible = false;
+    this.handBook = hb;
+    this.armL.add(hb);
+    if (this.look === 'librarian') {
+      const shawl = this.m('#c9a04e');
+      b.add(at(scl(sphere(0.3, shawl), 1.12, 0.42, 1.02), 0, SEAT_Y + 0.6, -0.02));
+      b.add(at(rot(box(0.16, 0.3, 0.05, shawl), 0.1, 0, 0.25), -0.13, SEAT_Y + 0.42, 0.24));
+      b.add(at(rot(box(0.16, 0.26, 0.05, shawl), 0.1, 0, -0.25), 0.13, SEAT_Y + 0.44, 0.24));
+    }
 
     // Head
     const h = this.head;
@@ -148,9 +228,12 @@ export class Avatar {
     this.buildHair(h, cfg, hairM);
     this.buildHat(h, cfg);
     this.buildGlasses(h, cfg);
+    if (this.look === 'librarian') {
+      // The pencil she can never find.
+      h.add(at(rot(cyl(0.012, 0.012, 0.42, this.m('#e2b45f'), 6), 0.3, 0, 1.1), 0.02, 0.4, -0.08));
+    }
     b.add(h);
 
-    b.add(this.prop);
     this.buildProp();
     b.traverse((o) => {
       const me = o as THREE.Mesh;
@@ -307,76 +390,212 @@ export class Avatar {
   update(t: number, dt: number, reduced = false) {
     const k = reduced ? 0.25 : 1;
     const s = this.seed;
+    this.sitAmt += ((this.stance === 'sit' ? 1 : 0) - this.sitAmt) * Math.min(1, dt * (reduced ? 30 : 7));
+    const sit = this.sitAmt;
+    const up = 1 - sit;
     const breathe = Math.sin(t * 1.6 + s) * 0.012 * k;
-    this.body.position.y = breathe;
+    let bob = 0;
     let headX = 0;
     let headY = 0;
     let headZ = 0;
     let lean = 0;
-    let lx = -1.02;
-    let rx = -1.02;
-    let lz = 0.22;
-    let rz = -0.22;
+    // Arms rest forward on a desk, lie in the lap elsewhere, and hang when standing.
+    const armSit = this.desk ? -1.02 : -0.5;
+    let lx = armSit * sit;
+    let rx = armSit * sit;
+    let lz = (this.desk ? 0.22 : 0.1) * sit + 0.1 * up;
+    let rz = -lz;
+    let shut = false;
+    let cup = false;
+    let book = false;
+    const atDesk = this.stance === 'sit' && this.desk;
 
-    switch (this.pose) {
-      case 'focus':
-        lean = 0.1;
-        headX = 0.3 + Math.sin(t * 0.5 + s) * 0.03 * k;
-        headY = Math.sin(t * 0.23 + s) * 0.06 * k;
-        // writing / typing hand
-        if (this.kind === 'code') {
-          lx = -1.0 + Math.sin(t * 9 + s) * 0.03 * k;
-          rx = -1.0 + Math.cos(t * 8 + s) * 0.03 * k;
-        } else if (this.kind === 'read') {
-          lx = -0.95;
-          rx = -0.95;
-          lz = 0.32;
-          rz = -0.32;
-        } else {
-          rx = -1.0 + Math.sin(t * 6 + s) * 0.035 * k;
-          rz = -0.3 + Math.sin(t * 3.1 + s) * 0.08 * k;
+    if (this.act !== 'none') {
+      switch (this.act) {
+        case 'read':
+          lx = rx = -1.15;
+          lz = 0.42;
+          rz = -0.42;
+          headX = 0.34 + Math.sin(t * 0.4 + s) * 0.03 * k;
+          book = true;
+          if (!reduced && (t + s) % 9 < 0.9) rz = -0.2 - Math.sin(((t + s) % 9) * 3.5) * 0.3;
+          break;
+        case 'look':
+          lx = rx = 0.3;
+          lz = -0.25;
+          rz = 0.25;
+          headX = -0.12;
+          headY = Math.sin(t * 0.22 + s) * 0.3 * k;
+          lean = -0.04;
+          break;
+        case 'stretch': {
+          const u = (Math.sin(t * 1.1 + s) + 1) / 2;
+          lx = rx = -2.6 - u * 0.4;
+          lz = 0.35 + u * 0.2;
+          rz = -lz;
+          headX = -0.3;
+          lean = -0.12 * (sit > 0.5 ? 1 : 0.5);
+          break;
         }
-        break;
-      case 'break': {
-        const st = (Math.sin(t * 0.35 + s) + 1) / 2;
-        const up = Math.max(0, st - 0.7) / 0.3;
-        lean = -0.16;
-        headX = -0.2 - up * 0.15;
-        headY = Math.sin(t * 0.3) * 0.25 * k;
-        lx = -0.7 - up * 2.2;
-        rx = -0.7 - up * 2.2;
-        lz = 0.3 + up * 0.25;
-        rz = -0.3 - up * 0.25;
-        break;
+        case 'talk':
+          headX = Math.sin(t * 2.1 + s) * 0.05 * k;
+          headZ = Math.sin(t * 0.7 + s) * 0.06 * k;
+          rx = (sit > 0.5 ? armSit : -0.3) - Math.max(0, Math.sin(t * 1.3 + s)) * 0.35 * k;
+          break;
+        case 'reach': {
+          const c = (t * 0.45 + s) % 3;
+          const u = c < 1 ? Math.sin(c * Math.PI) : 0;
+          rx = -0.3 - u * 2.2;
+          rz = -0.15;
+          lx = -0.9;
+          lz = 0.3;
+          headX = -0.25 * u + 0.1;
+          book = true;
+          break;
+        }
+        case 'sort': {
+          const c = Math.sin(t * 1.2 + s);
+          lx = -0.9 - Math.max(0, c) * 0.4;
+          rx = -0.9 - Math.max(0, -c) * 0.4;
+          lz = 0.25;
+          rz = -0.25;
+          headX = 0.3;
+          break;
+        }
+        case 'work':
+          lean = 0.12;
+          headX = 0.34 + Math.sin(t * 0.5 + s) * 0.03 * k;
+          lx = -1.0;
+          rx = -1.0 + Math.sin(t * 3.4 + s) * 0.04 * k;
+          rz = -0.3 + Math.sin(t * 1.7 + s) * 0.07 * k;
+          lz = 0.26;
+          break;
+        case 'sip': {
+          const c = (t + s * 3) % 11;
+          const u = c < 3 ? Math.sin((c / 3) * Math.PI) : 0;
+          lean = -0.14;
+          lx = -0.55;
+          lz = 0.12;
+          rx = -0.7 - u * 1.25;
+          rz = -0.12 - u * 0.25;
+          headX = -0.06 - u * 0.12;
+          headY = Math.sin(t * 0.21 + s) * 0.25 * k * (1 - u);
+          cup = true;
+          break;
+        }
+        case 'sleep':
+          lean = -0.2;
+          headX = 0.42 + Math.sin(t * 0.9 + s) * 0.015;
+          headZ = 0.22;
+          lx = rx = -0.5;
+          lz = 0.08;
+          rz = -0.08;
+          shut = true;
+          book = true;
+          break;
       }
-      case 'rest':
-        // Done for the day: leaning back, hands in the lap, looking at nothing in particular.
-        lean = -0.2;
-        headX = -0.14 + Math.sin(t * 0.25 + s) * 0.02 * k;
-        headZ = 0.1;
-        headY = -0.3;
-        lx = -0.5;
-        rx = -0.5;
-        lz = 0.1;
-        rz = -0.1;
-        break;
-      case 'paused':
-        headZ = 0.14;
-        headY = 0.5;
-        headX = -0.05;
-        break;
-      case 'idle':
-      default:
-        headY = Math.sin(t * 0.4 + s) * 0.35 * k;
-        headX = Math.sin(t * 0.27 + s) * 0.06 * k;
-        headZ = Math.sin(t * 0.33 + s) * 0.04 * k;
-        break;
+    } else if (atDesk) {
+      switch (this.pose) {
+        case 'focus':
+          lean = 0.1 + (reduced ? 0 : Math.max(0, Math.sin(t * 0.07 + s)) ** 6 * 0.05);
+          headX = 0.3 + Math.sin(t * 0.5 + s) * 0.03 * k;
+          headY = Math.sin(t * 0.23 + s) * 0.06 * k;
+          // writing / typing hand
+          if (this.kind === 'code') {
+            lx = -1.0 + Math.sin(t * 9 + s) * 0.03 * k;
+            rx = -1.0 + Math.cos(t * 8 + s) * 0.03 * k;
+          } else if (this.kind === 'read') {
+            lx = -0.95;
+            rx = -0.95;
+            lz = 0.32;
+            rz = -0.32;
+            // now and then a page is turned
+            const c = (t + s * 5) % 31;
+            if (!reduced && c < 1.2) lz = 0.32 - Math.sin((c / 1.2) * Math.PI) * 0.5;
+          } else {
+            rx = -1.0 + Math.sin(t * 6 + s) * 0.035 * k;
+            rz = -0.3 + Math.sin(t * 3.1 + s) * 0.08 * k;
+          }
+          // ...and, rarely, a sip of something warm
+          if (!reduced) {
+            const c = (t + s * 7) % 67;
+            if (c < 3.2) {
+              const u = Math.sin((c / 3.2) * Math.PI);
+              rx = -1.0 - u * 0.95;
+              rz = -0.22 - u * 0.2;
+              headX = 0.3 - u * 0.38;
+              cup = u > 0.12;
+            }
+          }
+          break;
+        case 'break': {
+          const st = (Math.sin(t * 0.35 + s) + 1) / 2;
+          const u = Math.max(0, st - 0.7) / 0.3;
+          lean = -0.16;
+          headX = -0.2 - u * 0.15;
+          headY = Math.sin(t * 0.3) * 0.25 * k;
+          lx = -0.7 - u * 2.2;
+          rx = -0.7 - u * 2.2;
+          lz = 0.3 + u * 0.25;
+          rz = -0.3 - u * 0.25;
+          break;
+        }
+        case 'rest':
+          // Done for the day: leaning back, hands in the lap, looking at nothing in particular.
+          lean = -0.2;
+          headX = -0.14 + Math.sin(t * 0.25 + s) * 0.02 * k;
+          headZ = 0.1;
+          headY = -0.3;
+          lx = -0.5;
+          rx = -0.5;
+          lz = 0.1;
+          rz = -0.1;
+          break;
+        case 'paused':
+          headZ = 0.14;
+          headY = 0.5;
+          headX = -0.05;
+          break;
+        case 'idle':
+        default:
+          headY = Math.sin(t * 0.4 + s) * 0.35 * k;
+          headX = Math.sin(t * 0.27 + s) * 0.06 * k;
+          headZ = Math.sin(t * 0.33 + s) * 0.04 * k;
+          break;
+      }
+    } else {
+      // Away from the desk: sitting back somewhere soft, or simply standing about.
+      lean = -0.2 * this.lounge * sit;
+      headY = Math.sin(t * 0.4 + s) * 0.35 * k;
+      headX = Math.sin(t * 0.27 + s) * 0.06 * k - 0.08 * this.lounge * sit;
+      headZ = Math.sin(t * 0.33 + s) * 0.04 * k;
+    }
+
+    // Walking: legs and arms swing in opposition.
+    let swing = 0;
+    let kneeL = 0;
+    let kneeR = 0;
+    if (this.walking && sit < 0.5) {
+      this.walkPhase += dt * 9.5;
+      const amp = reduced ? 0.3 : 0.62;
+      swing = Math.sin(this.walkPhase) * amp;
+      kneeL = Math.max(0, -Math.cos(this.walkPhase)) * amp * 1.1;
+      kneeR = Math.max(0, Math.cos(this.walkPhase)) * amp * 1.1;
+      bob = Math.abs(Math.sin(this.walkPhase)) * 0.03 * (reduced ? 0.3 : 1);
+      lx = -swing * 0.7;
+      rx = swing * 0.7;
+      lz = 0.12;
+      rz = -0.12;
+      headX = 0;
+      headY = 0;
+      lean = 0.05;
+      book = false;
+      cup = false;
     }
 
     if (t < this.celebrateUntil) {
       const p = 1 - (this.celebrateUntil - t) / 2.6;
-      const bounce = Math.abs(Math.sin(p * Math.PI * 5)) * 0.1 * (1 - p);
-      this.body.position.y += bounce;
+      bob += Math.abs(Math.sin(p * Math.PI * 5)) * 0.1 * (1 - p);
       lx = -2.9;
       rx = -2.9;
       lz = 0.45 + Math.sin(t * 14) * 0.15;
@@ -389,6 +608,22 @@ export class Avatar {
       headZ = -0.1;
     }
 
+    // Seat height decides how far the shins fold: low seats stretch the legs out.
+    const fold = Math.PI / 2 - Math.acos(Math.min(1, Math.max(0.25, (0.583 + this.seatOy) / 0.46)));
+    const hipSit = -Math.PI / 2 - 0.12 * this.lounge;
+    const L = this.legs;
+    if (L.length === 2) {
+      L[0].hip.rotation.x = hipSit * sit + swing * up;
+      L[1].hip.rotation.x = hipSit * sit - swing * up;
+      L[0].knee.rotation.x = fold * sit + kneeL * up;
+      L[1].knee.rotation.x = fold * sit + kneeR * up;
+    }
+    this.body.position.y = breathe + bob + up * STAND_UP + sit * this.seatOy;
+    if (this.skirtUp) this.skirtUp.visible = sit < 0.5;
+    if (this.skirtSit) this.skirtSit.visible = sit >= 0.5;
+    if (this.cup) this.cup.visible = cup;
+    if (this.handBook) this.handBook.visible = book;
+
     const a = Math.min(1, dt * 6);
     this.body.rotation.x += (lean - this.body.rotation.x) * a;
     this.head.rotation.x += (headX - this.head.rotation.x) * a;
@@ -400,11 +635,15 @@ export class Avatar {
     this.armR.rotation.z += (rz - this.armR.rotation.z) * a;
 
     // Blink
-    if (t > this.blinkAt) {
+    if (shut) {
+      for (const e of this.eyes) e.scale.y = 0.12;
+    } else if (t > this.blinkAt) {
       const ph = (t - this.blinkAt) / 0.14;
       const sy = ph < 1 ? Math.max(0.1, Math.abs(1 - ph * 2)) * 1.25 : 1.25;
       for (const e of this.eyes) e.scale.y = sy;
       if (ph >= 1) this.blinkAt = t + 2.5 + Math.random() * 3.5;
+    } else if (this.eyes[0] && this.eyes[0].scale.y < 0.2) {
+      for (const e of this.eyes) e.scale.y = 1.25;
     }
   }
 }

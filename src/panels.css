@@ -353,3 +353,13 @@ button.brand:hover { background: var(--card); }
 .topbar .icon-btn .dot-badge { position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
 @keyframes lift { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (max-width: 560px) { .stack { bottom: 92px; } .notice { flex-wrap: wrap; } }
+
+/* ---------------------------------------------------------------- V3: using the room */
+.obj-menu { position: absolute; z-index: 32; min-width: 190px; max-width: 250px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid rgba(245, 208, 138, 0.3); border-radius: 14px; background: var(--panel-solid); box-shadow: var(--shadow); animation: lift 0.18s var(--ease); }
+.obj-menu .btn { justify-content: flex-start; text-align: left; }
+.read-card { position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); width: min(430px, calc(100vw - 28px)); z-index: 31; display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border: 1px solid rgba(245, 208, 138, 0.3); border-radius: var(--radius); background: var(--panel-solid); box-shadow: var(--shadow); }
+.read-card strong { font-family: var(--display); font-size: 20px; font-weight: 560; }
+.read-card p { font-family: var(--display); font-size: 16px; line-height: 1.45; }
+.read-card .row { margin-top: 4px; justify-content: flex-end; }
+.room-list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.room-list li { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: var(--card); }

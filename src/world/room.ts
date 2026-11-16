@@ -290,6 +290,7 @@ export class Room {
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0.001, 0);
     floor.receiveShadow = true;
+    floor.userData.floor = true;
     this.own.push(floor);
     r.add(floor);
 
@@ -330,7 +331,7 @@ export class Room {
     this.glassMat = ownMat('#2a3560', { emissive: '#2a3560', emissiveIntensity: 0.35, opacity: 0.22, roughness: 0.1 });
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(ww, whh), this.glassMat);
     glass.position.set(cx, cy, zc);
-    interactive(glass, 'sky', 'Look at your sky');
+    interactive(glass, 'use:window', 'Window');
     this.own.push(glass);
     r.add(glass);
 
@@ -622,7 +623,7 @@ export class Room {
     for (let i = 0; i <= 5; i++) shelf.add(at(box(0.5, 0.05, SL - 0.1, wood), 0.29, 0.12 + i * 0.66, 0));
     for (const z of [-SL / 2 + 0.04, 0, SL / 2 - 0.04]) shelf.add(at(box(0.52, SH, 0.07, wood), 0.28, SH / 2, z));
     shelf.position.set(ROOM.x0, 0, -1.55);
-    interactive(shelf, 'history', 'Bookshelf · one book per session');
+    interactive(shelf, 'use:bookshelf', 'Bookshelf');
     r.add(shelf);
     const geo = new THREE.BoxGeometry(0.3, 0.46, 0.07);
     const m = new THREE.MeshStandardMaterial({ roughness: 0.8 });
@@ -630,8 +631,8 @@ export class Room {
     this.growthMesh.count = 0;
     this.growthMesh.castShadow = false;
     this.growthMesh.position.copy(shelf.position);
-    this.growthMesh.userData.action = 'history';
-    this.growthMesh.userData.label = 'Bookshelf · one book per session';
+    this.growthMesh.userData.action = 'use:bookshelf';
+    this.growthMesh.userData.label = 'Bookshelf';
     this.own.push(this.growthMesh);
     r.add(this.growthMesh);
 
@@ -672,10 +673,11 @@ export class Room {
     chair.add(at(box(0.95, 0.3, 0.9, vel), 0, 0.33, 0));
     chair.add(at(box(0.95, 0.75, 0.22, vel), 0, 0.82, -0.36));
     for (const sx of [-1, 1]) chair.add(at(box(0.2, 0.5, 0.9, mat('#6e3f4a')), sx * 0.52, 0.48, 0));
-    chair.add(at(scl(sphere(0.3, mat('#f2cc8f')), 1, 0.5, 0.8), 0, 0.56, 0.05));
+    chair.add(at(rot(scl(sphere(0.26, mat('#f2cc8f')), 1, 0.5, 0.8), 0.9, 0, 0.5), -0.24, 0.72, -0.2));
     for (const [x, z] of [[-0.42, -0.36], [0.42, -0.36], [-0.42, 0.36], [0.42, 0.36]] as const) chair.add(at(cyl(0.04, 0.03, 0.18, mat('#3a271e'), 8), x, 0.09, z));
     chair.position.set(-3.75, 0, 3.0);
     chair.rotation.y = 0.75;
+    interactive(chair, 'use:armchair', 'Reading armchair');
     r.add(chair);
 
     // Outside: wet garden, lamppost, dark trees and far windows

@@ -5,6 +5,8 @@ import { at, box, canvasTexture, capsule, cone, cyl, disc, dome, group, mat, own
 
 export interface DecorObj {
   root: THREE.Group;
+  /** For things that can be switched on and off. */
+  setOn?: (on: boolean) => void;
   update?: (t: number, dt: number, ctx: { progress: number }) => void;
   light?: THREE.PointLight;
 }
@@ -223,7 +225,14 @@ export function buildDecor(id: string): DecorObj | null {
       const light = new THREE.PointLight('#ffcf8a', 1.6, 7, 1.8);
       light.position.set(0, 1.55, 0);
       g.add(light);
-      return { root: g, light };
+      return {
+        root: g,
+        light,
+        setOn: (on) => {
+          light.intensity = on ? 1.6 : 0;
+          shadeM.emissiveIntensity = on ? 1.3 : 0.04;
+        },
+      };
     }
     case 'decor-beanbag': {
       g.add(at(scl(sphere(0.55, mat('#e07a5f')), 1, 0.55, 1), 0, 0.28, 0));
