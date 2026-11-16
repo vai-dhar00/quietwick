@@ -41,7 +41,7 @@ describe('store', () => {
     kv.setItem(KEYS.main, '{not json');
     kv.setItem(KEYS.history, '"nope"');
     const s = new Store(kv, T0);
-    expect(s.get('main').version).toBe(2);
+    expect(s.get('main').version).toBe(3);
     expect(s.get('history').sessions).toEqual([]);
   });
 

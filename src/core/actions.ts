@@ -3,6 +3,7 @@
 
 import { ITEM_BY_ID, type SlotId } from './catalog';
 import { ENV_BY_ID } from './catalog';
+import { afterExport, afterSnooze } from './backup';
 import { addGrant, levelFromXp, ownedItems, purchase, wallet, type PurchaseResult } from './economy';
 import { getController } from './session';
 import { getStore } from './store';
@@ -449,4 +450,15 @@ export function takeHint(id: string): boolean {
 
 export function setFavoriteMix() {
   upd((m) => ({ ...m, audio: { ...m.audio, favorite: Object.fromEntries(Object.entries(m.audio.layers).filter(([, v]) => v > 0.001)) } }));
+}
+
+// ---------------------------------------------------------------- V3: backups
+
+/** Call after a backup file has actually been handed to the browser. */
+export function noteExport() {
+  upd((m) => afterExport(m, store().get('history'), Date.now()));
+}
+
+export function snoozeBackup() {
+  upd((m) => afterSnooze(m, store().get('history'), Date.now()));
 }

@@ -24,7 +24,7 @@ export interface Slices {
   history: HistoryState;
 }
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export function defaultMain(now = Date.now()): MainState {
   return {
@@ -61,6 +61,7 @@ export function defaultMain(now = Date.now()): MainState {
       highContrast: false,
       timerView: 'countdown',
       hints: [],
+      backupReminders: true,
     },
     timer: {
       pomodoroMin: 25,
@@ -104,6 +105,10 @@ export function defaultMain(now = Date.now()): MainState {
     recallSeen: {},
     secrets: [],
     visited: ['library'],
+    residents: {},
+    pet: { v: 1, spots: {}, known: [], pats: 0 },
+    lore: { v: 1, clues: {}, hints: 0 },
+    backup: { sessionsAt: 0, changesAt: 0 },
   };
 }
 
@@ -125,6 +130,13 @@ export function migrateMain(m: MainState, from: number): MainState {
     if (!Array.isArray(out[k])) out = { ...out, [k]: [] };
   }
   if (!Array.isArray(out.prefs.hints)) out = { ...out, prefs: { ...out.prefs, hints: [] } };
+  // v3: residents, the companion's habits, lore and backup marks. All additive; a damaged block is rebuilt empty.
+  const d = defaultMain(out.createdAt);
+  const obj = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!obj(out.residents)) out = { ...out, residents: {} };
+  if (!obj(out.pet) || !obj(out.pet.spots) || !Array.isArray(out.pet.known)) out = { ...out, pet: d.pet };
+  if (!obj(out.lore) || !obj(out.lore.clues)) out = { ...out, lore: d.lore };
+  if (!obj(out.backup)) out = { ...out, backup: d.backup };
   return { ...out, version: SCHEMA_VERSION };
 }
 

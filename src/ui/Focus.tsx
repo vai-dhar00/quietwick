@@ -302,8 +302,6 @@ export function FocusHud({ s, session, now }: { s: Slices; session: ActiveSessio
   const ctl = getController();
   const { park } = useUi();
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const [thought, setThought] = useState('');
-  const parkRef = useRef<HTMLInputElement>(null);
   const task = s.main.tasks.find((t) => t.id === session.taskId);
   const elapsed = E.elapsedMs(session, now);
   const open = session.plannedMs === 0;
@@ -317,38 +315,13 @@ export function FocusHud({ s, session, now }: { s: Slices; session: ActiveSessio
   const idea = BREAK_IDEAS[(session.startedAt >> 4) % BREAK_IDEAS.length];
 
   useEffect(() => {
-    if (park) parkRef.current?.focus();
-  }, [park]);
-  useEffect(() => {
     if (!confirmEnd) return;
     const id = setTimeout(() => setConfirmEnd(false), 5000);
     return () => clearTimeout(id);
   }, [confirmEnd]);
 
-  const savePark = () => {
-    if (parkThought(thought, session.id)) {
-      setThought('');
-      ui.park(false);
-      ui.toast('Parked. It will be waiting after the session.', { glyph: '🅿', ms: 2200 });
-    }
-  };
-
   return (
     <div className={`hud${isBreak ? ' break' : ''}${paused ? ' paused' : ''}`} data-testid="hud">
-      {park && !isBreak && (
-        <form
-          className="park"
-          onSubmit={(e) => {
-            e.preventDefault();
-            savePark();
-          }}
-        >
-          <input ref={parkRef} data-testid="park-input" value={thought} maxLength={240} placeholder="Park a stray thought and get back to it later…" onChange={(e) => setThought(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && ui.park(false)} aria-label="Park a thought" />
-          <button className="btn small primary" type="submit">
-            Park it
-          </button>
-        </form>
-      )}
       <div className="hud-main">
         <div className={`hud-time${hideTime ? ' veiled' : ''}`} role="timer" aria-live="off" data-testid="hud-time" aria-label={hideTime ? 'Timer hidden by your settings' : undefined}>
           {hideTime ? '· · ·' : fmtClock(showMs)}
@@ -367,6 +340,12 @@ export function FocusHud({ s, session, now }: { s: Slices; session: ActiveSessio
             <>
               <button className="icon-btn" onClick={() => ui.toggle('audio')} aria-label="Sound" title="Sound (S)">
                 <Icon name={s.main.audio.muted ? 'mute' : 'music'} />
+              </button>
+              <button className={`icon-btn${park ? ' on' : ''}`} onClick={() => ui.park(!park)} aria-label="Notebook" title="Notebook (P)">
+                <Icon name="note" />
+              </button>
+              <button className="btn small" onClick={() => ctl.extend(2)} title="Two more minutes" data-testid="break-extend">
+                +2
               </button>
               <button className="btn small" onClick={() => ctl.extend(5)}>
                 +5

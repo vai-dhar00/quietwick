@@ -194,6 +194,8 @@ export interface Prefs {
   timerView: 'countdown' | 'elapsed' | 'hidden';
   /** One-time contextual hints already shown. */
   hints: string[];
+  /** Offer a backup after meaningful progress. */
+  backupReminders: boolean;
 }
 
 export interface Grant {
@@ -230,6 +232,53 @@ export interface Corner {
   savedAt: number;
 }
 
+/** What a resident remembers about you. Authored dialogue reads this; nothing here is inferred. */
+export interface ResidentMemory {
+  v: 1;
+  /** When you first spoke. */
+  met?: number;
+  talks: number;
+  lastTalk?: number;
+  /** Familiarity: grows slowly with ordinary visits, never shrinks, never demands upkeep. */
+  fam: number;
+  famAt?: number;
+  famSessions?: number;
+  /** Answers you gave her, by question. */
+  facts: Record<string, string>;
+  /** How often each line or topic has been heard. */
+  seen: Record<string, number>;
+  /** The last few greetings, so they are not repeated back to back. */
+  recent: string[];
+}
+
+/** A companion's soft habits. Preferences drift; nothing decays into guilt. */
+export interface PetMemory {
+  v: 1;
+  /** Fondness per resting spot, 0..1. */
+  spots: Record<string, number>;
+  /** Furniture it has already investigated. */
+  known: string[];
+  pats: number;
+}
+
+/** Progress through the authored mysteries of the place. */
+export interface LoreState {
+  v: 1;
+  /** Clue id -> when it was noticed. */
+  clues: Record<string, number>;
+  /** How many nudges were asked for. */
+  hints: number;
+  solvedAt?: number;
+}
+
+export interface BackupState {
+  lastExportAt?: number;
+  /** Progress marks at the last export (or at the last "later"). */
+  sessionsAt: number;
+  changesAt: number;
+  snoozeUntil?: number;
+}
+
 export interface MainState {
   version: number;
   createdAt: number;
@@ -256,6 +305,10 @@ export interface MainState {
   bookmark?: { text: string; at: number };
   /** Rooms the user has spent time in (for the field notes). */
   visited: string[];
+  residents: Record<string, ResidentMemory>;
+  pet: PetMemory;
+  lore: LoreState;
+  backup: BackupState;
 }
 
 export interface ActiveState {

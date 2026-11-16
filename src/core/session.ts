@@ -179,7 +179,7 @@ export class SessionController {
     this.store.update('active', (a) => (a.session && a.session.id === s.id ? { session: null, summaryId: null } : a));
     if (afterId) {
       this.store.update('history', (h) => ({
-        sessions: h.sessions.map((r) => (r.id === afterId ? { ...r, breakTakenMs: taken } : r)),
+        sessions: h.sessions.map((r) => (r.id === afterId ? { ...r, breakTakenMs: (r.breakTakenMs ?? 0) + taken } : r)),
       }));
     }
     this.sweepGrants();

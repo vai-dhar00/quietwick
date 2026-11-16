@@ -4,6 +4,7 @@ import { byHour, byProject, insights, perDay, perWeek, sessionsCsv, summarize, t
 import { getStore, type Slices } from '../core/store';
 import { MIN, dayKey, fmtDuration, parseDayKey, weekStart } from '../core/util';
 import { Empty, Icon, Meter, Sheet, Tabs, download, ui, useUi } from './common';
+import { exportBackup } from './Extras';
 import { makePostcard } from './postcard';
 
 function Bars({ data, label, fmt }: { data: { key: string; ms: number; tip: string }[]; label: string; fmt: (k: string, i: number) => string }) {
@@ -281,7 +282,7 @@ export function ProgressPanel({ s, now }: { s: Slices; now: number }) {
             <h3>Export</h3>
             <p className="hint">Your records live in this browser’s storage. Take them with you any time.</p>
             <div className="row wrap">
-              <button className="btn" data-testid="export-json" onClick={() => download(`quietwick-backup-${dayKey()}.json`, JSON.stringify(getStore().exportAll(), null, 2))}>
+              <button className="btn" data-testid="export-json" onClick={exportBackup}>
                 <Icon name="download" size={16} /> Full backup (JSON)
               </button>
               <button className="btn" data-testid="export-csv" onClick={() => download(`quietwick-sessions-${dayKey()}.csv`, sessionsCsv(s.main, s.history), 'text/csv')}>

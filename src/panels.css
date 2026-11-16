@@ -331,3 +331,25 @@ button.brand:hover { background: var(--card); }
   .presets { grid-template-columns: 1fr; }
   .park-btn span { display: none; }
 }
+
+/* ---------------------------------------------------------------- V3: notebook, notices, free breaks */
+.stack { position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%); width: min(540px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; z-index: 30; pointer-events: none; }
+.stack > * { pointer-events: auto; }
+.stack.over-hud { bottom: 118px; }
+.stack.over-summary { bottom: auto; top: 70px; }
+.app.resting .stack { bottom: 190px; }
+.stack .hud.break { position: static; transform: none; width: auto; }
+.stack .hud.break .hud-main { padding: 8px 12px 8px 16px; gap: 12px; }
+.stack .hud.break .hud-time { font-size: 30px; }
+.notebook, .notice { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-solid); box-shadow: var(--shadow); padding: 12px 14px; animation: lift 0.25s var(--ease); }
+.notebook { display: flex; flex-direction: column; gap: 8px; border-color: rgba(245, 208, 138, 0.3); }
+.notebook textarea { width: 100%; resize: vertical; min-height: 54px; max-height: 160px; padding: 9px 11px; border-radius: 12px; border: 1px solid var(--line); background: rgba(12, 9, 18, 0.6); color: var(--text); font: inherit; }
+.notebook textarea:focus-visible { outline: 2px solid var(--amber-2); outline-offset: 1px; }
+.notice { display: flex; align-items: center; gap: 10px; }
+.notice.tall { flex-direction: column; align-items: stretch; }
+.notice-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.notice-text strong { font-family: var(--display); font-size: 17px; font-weight: 560; }
+.topbar .icon-btn { position: relative; }
+.topbar .icon-btn .dot-badge { position: absolute; right: 5px; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+@keyframes lift { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 560px) { .stack { bottom: 92px; } .notice { flex-wrap: wrap; } }

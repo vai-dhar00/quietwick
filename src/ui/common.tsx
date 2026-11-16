@@ -18,9 +18,42 @@ interface UiState {
   toasts: Toast[];
   park: boolean;
   rest: boolean;
+  /** A break ran out; the notice stays until the user answers it. */
+  breakOver: boolean;
+  /** Resident being spoken with. */
+  talk: string | null;
+  /** A small card describing something looked at in the room. */
+  read: ReadCard | null;
 }
 
-let state: UiState = { panel: null, tab: '', toasts: [], park: false, rest: false };
+export interface ReadCard {
+  kicker: string;
+  title: string;
+  text: string;
+  foot?: string;
+  actions?: { label: string; run: () => void }[];
+}
+
+let state: UiState = { panel: null, tab: '', toasts: [], park: false, rest: false, breakOver: false, talk: null, read: null };
+
+/** The notebook draft outlives the notebook being closed, and a reload. */
+export const noteDraft = {
+  get(): string {
+    try {
+      return sessionStorage.getItem('qw-note-draft') ?? '';
+    } catch {
+      return '';
+    }
+  },
+  set(v: string) {
+    try {
+      if (v) sessionStorage.setItem('qw-note-draft', v);
+      else sessionStorage.removeItem('qw-note-draft');
+    } catch {
+      /* the draft then lives only in the open field */
+    }
+  },
+};
 const listeners = new Set<() => void>();
 let toastId = 1;
 
@@ -31,14 +64,14 @@ function set(patch: Partial<UiState>) {
 
 export const ui = {
   open(panel: PanelId, tab = '') {
-    set({ panel, tab, park: false, rest: false });
+    set({ panel, tab, park: false, rest: false, talk: null, read: null });
   },
   close() {
     set({ panel: null, tab: '' });
   },
   toggle(panel: Exclude<PanelId, null>, tab = '') {
     if (state.panel === panel && (!tab || state.tab === tab)) set({ panel: null, tab: '' });
-    else set({ panel, tab, park: false, rest: false });
+    else set({ panel, tab, park: false, rest: false, talk: null, read: null });
   },
   setTab(tab: string) {
     set({ tab });
@@ -49,6 +82,15 @@ export const ui = {
   /** "Enough for today": the room settles and nothing asks for anything. */
   rest(on: boolean) {
     set({ rest: on, panel: on ? null : state.panel });
+  },
+  breakOver(on: boolean) {
+    set({ breakOver: on });
+  },
+  talk(id: string | null) {
+    set({ talk: id, read: null, panel: id ? null : state.panel, tab: id ? '' : state.tab });
+  },
+  read(card: ReadCard | null) {
+    set({ read: card, talk: card ? null : state.talk });
   },
   toast(text: string, opts: Partial<Omit<Toast, 'id' | 'text'>> & { ms?: number } = {}) {
     const id = toastId++;
@@ -95,6 +137,7 @@ const PATHS: Record<string, string> = {
   coin: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 8v8M9.5 10h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4',
   clock: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 7.5V12l3 2',
   park: 'M7 20V4h6a4.5 4.5 0 0 1 0 9H7',
+  note: 'M7 3.5h10.5A1.5 1.5 0 0 1 19 5v14a1.5 1.5 0 0 1-1.5 1.5H7zM7 3.5v17M10.5 8.5h5M10.5 12.500h5M4.500 7.500h2.500M4.500 12h2.500M4.500 16.500h2.500',
   camera: 'M4 8h3l1.5-2.5h7L17 8h3v11H4V8zM12 16.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   leaf: 'M5 19c0-8 5-13 14-14 0 9-5 14-13 14M5 19c2-4 5-7 9-9',
   trash: 'M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13M10 11v6M14 11v6',

@@ -1,6 +1,7 @@
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { audio } from './audio/engine';
 import { addTask, awardSecret, capsuleReady, finishOnboarding, noteDiscovery, rememberRoom, restoreCorner, setAudio, setAvatar, setPrefs, takeHint } from './core/actions';
+import { backupDue } from './core/backup';
 import { ENVS, ENV_BY_ID, HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES } from './core/catalog';
 import { levelFromXp, wallet } from './core/economy';
 import * as E from './core/engine';
@@ -10,6 +11,7 @@ import { useSlices, type Slices } from './core/store';
 import type { AvatarConfig } from './core/types';
 import { MIN, dayKey, fmtClock, fmtDuration } from './core/util';
 import { studyRoom, type PresenceCard } from './social/room';
+import { BackupCard, BreakOverCard, Notebook, resumeStudy } from './ui/Extras';
 import { FocusHud, FocusPanel, ReviewDialog, SummaryCard } from './ui/Focus';
 import { AudioPanel, CapsulesPanel, RoomsPanel, SettingsPanel, useRoom } from './ui/Panels';
 import { DISCOVERIES, NotesPanel } from './ui/Notes';
@@ -351,13 +353,16 @@ export default function App() {
           audio.cue('coin');
           announce(e);
           break;
+        case 'started':
         case 'breakStarted':
-          audio.cue('soft');
+          ui.breakOver(false);
+          if (e.type === 'breakStarted') audio.cue('soft');
           break;
         case 'breakOver':
           audio.cue('break');
           notify('Break is over', 'Ready when you are.');
-          ui.toast('Break is over. Ready when you are.', { glyph: '☕' });
+          // A standing notice instead of a passing toast: nothing closes, moves or restarts by itself.
+          if (!getController().active) ui.breakOver(true);
           break;
         case 'halfway':
           audio.cue('half');
@@ -375,7 +380,7 @@ export default function App() {
   useEffect(() => {
     const onPick = (e: Event) => {
       const a = (e as CustomEvent<string>).detail;
-      const focusing = !!getController().active;
+      const focusing = getController().active?.phase === 'focus';
       if (a === 'lamp') {
         const on = !getStoreMain().prefs.lampOn;
         setPrefs({ lampOn: on });
@@ -398,8 +403,8 @@ export default function App() {
     };
     const onSecret = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
-      // Discoveries wait politely: nothing surfaces while a session is running.
-      if (getController().active) return;
+      // Discoveries wait politely: nothing surfaces while you are focusing. Breaks are yours.
+      if (getController().active?.phase === 'focus') return;
       if (id === 'companion-pats') {
         if (awardSecret(id, 'Secret · A well-loved companion', 15)) ui.toast('Your companion is delighted. You found a secret.  +15', { tone: 'good', glyph: '💛', ms: 6000 });
         return;
@@ -456,6 +461,9 @@ export default function App() {
 
   // ---- derived view state
   const focusing = !!session && session.phase === 'focus';
+  /** Only a focus phase quiets the room. A break belongs to the user. */
+  const locked = focusing;
+  const onBreak = !!session && session.phase === 'break';
   const elapsed = session ? E.elapsedMs(session, now) : 0;
   const progress = session ? (session.plannedMs > 0 ? Math.min(1, E.rawElapsedMs(session, now) / session.plannedMs) : (elapsed % (60 * MIN)) / (60 * MIN)) : null;
   const pose = !session ? 'idle' : session.status === 'paused' || session.status === 'review' ? 'paused' : session.phase === 'break' ? 'break' : 'focus';
@@ -487,7 +495,7 @@ export default function App() {
   const use3d = p.quality !== 'off' && !fail && !compact;
   const showWelcome = welcome && s.main.onboarded && !session && !s.active.summaryId && !u.panel && !u.rest && completed.length > 0;
   const cornerAway = !!s.main.corner && (s.main.corner.env !== p.env || JSON.stringify(s.main.corner.camera) !== JSON.stringify(p.camera[p.env]) || JSON.stringify(s.main.corner.layers) !== JSON.stringify(Object.fromEntries(Object.entries(s.main.audio.layers).filter(([, v]) => v > 0.001))));
-  const showHot = !session && !u.panel && s.main.onboarded && !s.active.summaryId && !u.rest;
+  const showHot = !locked && !u.panel && s.main.onboarded && !s.active.summaryId && !u.rest;
 
   const worldState: WorldState = useMemo(
     () => ({
@@ -570,9 +578,10 @@ export default function App() {
         return setAudio({ muted: !getStoreMain().audio.muted });
       }
       if (k === 'z') return setPrefs({ zen: !getStoreMain().prefs.zen });
-      if (k === 'p' && act && act.phase === 'focus') {
+      if (k === 'p') {
+        // The notebook opens from anywhere: before, during and between sessions.
         e.preventDefault();
-        return ui.park(true);
+        return ui.park(!ui.get().park);
       }
       if (['1', '2', '3', '4'].includes(k)) return worldRef.current?.preset((['overview', 'desk', 'closeup', 'window'] as CameraPreset[])[Number(k) - 1]);
       const quiet = !!act && act.phase === 'focus';
@@ -596,10 +605,11 @@ export default function App() {
   const env = ENV_BY_ID[p.env];
   const wide = window.innerWidth > 900;
   const shift = !wide ? 0 : panelOpen ? Math.min(440, window.innerWidth * 0.36) / 2 : (!s.main.onboarded && !session) || showWelcome ? -Math.min(420, window.innerWidth * 0.3) / 2 : 0;
+  const showBackup = s.main.onboarded && !session && !summary && !u.panel && !showWelcome && !u.rest && !u.breakOver && !u.park && backupDue(s.main, s.history, now);
   const soundPaused = !audio.ready && !s.main.audio.muted && Object.values(s.main.audio.layers).some((v) => v > 0.001);
 
   return (
-    <div className={`app${session ? ' in-session' : ''}${zen ? ' zen' : ''}${panelOpen ? ' with-panel' : ''}${compact ? ' compact' : ''}${u.rest ? ' resting' : ''}${p.calmVisuals ? ' calm' : ''}${p.textLarge ? ' text-large' : ''}${p.highContrast ? ' hi-contrast' : ''}`}>
+    <div className={`app${locked ? ' in-session' : ''}${zen ? ' zen' : ''}${panelOpen ? ' with-panel' : ''}${compact ? ' compact' : ''}${u.rest ? ' resting' : ''}${p.calmVisuals ? ' calm' : ''}${p.textLarge ? ' text-large' : ''}${p.highContrast ? ' hi-contrast' : ''}`}>
       {use3d ? (
         <Boundary fallback={<StillScene reason="The 3D room hit an error. Your timer, tasks and rewards all still work." env={p.env} />}>
           <WorldHost state={worldState} onReady={setWorld} onFail={setFail} shift={shift} />
@@ -610,10 +620,10 @@ export default function App() {
       <div className="vignette" aria-hidden="true" />
 
       <header className="topbar">
-        <button className="brand" onClick={() => !session && ui.toggle('notes')} title="Wick’s field notes (N)" aria-label="Quietwick — open Wick’s field notes" data-testid="brand">
+        <button className="brand" onClick={() => !locked && ui.toggle('notes')} title="Wick’s field notes (N)" aria-label="Quietwick — open Wick’s field notes" data-testid="brand">
           <Logo /> <span>Quietwick</span>
         </button>
-        <button className="pill" onClick={() => !session && ui.toggle('sanctuary', 'places')} disabled={!!session} title="Change room" data-testid="env-pill">
+        <button className="pill" onClick={() => !locked && ui.toggle('sanctuary', 'places')} disabled={locked} title="Change room" data-testid="env-pill">
           <Icon name="moon" size={15} /> {env.name}
         </button>
         <span className="spacer" />
@@ -630,7 +640,7 @@ export default function App() {
           ✦ Lv {lv.level}
           <i className="pill-bar"><b style={{ width: `${(lv.into / lv.span) * 100}%` }} /></i>
         </button>
-        <button className="pill coin" onClick={() => !session && ui.toggle('sanctuary', 'shop')} title="Coins — earned by focusing" data-testid="coins">
+        <button className="pill coin" onClick={() => !locked && ui.toggle('sanctuary', 'shop')} title="Coins — earned by focusing" data-testid="coins">
           <Icon name="coin" size={16} /> <span data-testid="coin-count">{w.coins}</span>
         </button>
         <button
@@ -648,12 +658,16 @@ export default function App() {
         >
           <Icon name={s.main.audio.muted || soundPaused ? 'mute' : 'sound'} />
         </button>
+        <button className={`icon-btn${u.park ? ' on' : ''}`} onClick={() => ui.park(!u.park)} aria-label="Notebook — park a thought" aria-pressed={u.park} title="Notebook — park a thought (P)" data-testid="notebook-btn">
+          <Icon name="note" />
+          {s.main.thoughts.length > 0 && <i className="dot-badge" aria-hidden="true" />}
+        </button>
         <button className="icon-btn" onClick={() => ui.toggle('settings')} aria-label="Settings" title="Settings">
           <Icon name="gear" />
         </button>
       </header>
 
-      {use3d && !session && s.main.onboarded && !showWelcome && !u.rest && (
+      {use3d && !locked && s.main.onboarded && !showWelcome && !u.rest && (
         <nav className="cams" aria-label="Camera views">
           {(['overview', 'desk', 'closeup', 'window'] as CameraPreset[]).map((c, i) => (
             <button key={c} onClick={() => world?.preset(c)} title={`${['Whole room', 'Desk', 'Close-up', 'Window'][i]} (${i + 1})`} aria-label={`Camera: ${['whole room', 'desk', 'close-up', 'window'][i]}`}>
@@ -667,11 +681,17 @@ export default function App() {
       {showWelcome && <WelcomeBack s={s} onClose={() => setWelcome(false)} onCorner={cornerAway ? returnToCorner : null} />}
       {u.rest && !session && <RestCard todayMs={sum.todayMs} sessions={completed.filter((r) => dayKey(r.endedAt) === today).length} />}
 
-      {s.main.onboarded && !session && !summary && !u.rest && (
+      {s.main.onboarded && !locked && !summary && !u.rest && (
         <nav className="dock" aria-label="Main">
-          <button className="dock-main" onClick={() => { setPresetTask(undefined); ui.toggle('focus'); }} data-testid="dock-focus" title="Start a focus session (F)">
-            <Icon name="flame" size={22} fill /> <span>Focus</span>
-          </button>
+          {onBreak ? (
+            <button className="dock-main" onClick={() => { ctl.endBreak(false); if (resumeStudy(s)) ui.close(); }} data-testid="dock-back" title="End the break and start studying again">
+              <Icon name="flame" size={22} fill /> <span>Back to work</span>
+            </button>
+          ) : (
+            <button className="dock-main" onClick={() => { setPresetTask(undefined); ui.toggle('focus'); }} data-testid="dock-focus" title="Start a focus session (F)">
+              <Icon name="flame" size={22} fill /> <span>Focus</span>
+            </button>
+          )}
           {DOCK.map((d) => (
             <button key={d.id} className={u.panel === d.id ? 'on' : ''} onClick={() => ui.toggle(d.id)} title={`${d.label} (${d.key})`} data-testid={`dock-${d.id}`}>
               <Icon name={d.icon} />
@@ -683,7 +703,13 @@ export default function App() {
         </nav>
       )}
 
-      {session && session.status !== 'review' && <FocusHud s={s} session={session} now={now} />}
+      {session && session.status !== 'review' && !onBreak && <FocusHud s={s} session={session} now={now} />}
+      <div className={`stack${locked ? ' over-hud' : summary ? ' over-summary' : ''}`}>
+        {u.park && <Notebook s={s} sessionId={locked ? session?.id : undefined} focusing={locked} />}
+        {showBackup && <BackupCard s={s} />}
+        {u.breakOver && !session && <BreakOverCard s={s} />}
+        {session && onBreak && session.status !== 'review' && <FocusHud s={s} session={session} now={now} />}
+      </div>
       {session && session.status === 'review' && <ReviewDialog session={session} />}
       {!session && summary && <SummaryCard key={summary.id} s={s} record={summary} />}
 
